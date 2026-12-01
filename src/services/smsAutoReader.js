@@ -38,7 +38,9 @@ export async function requestSmsPermission() {
   return {
     granted: readOk,
     liveSupported: recvOk,
-    reason: readOk ? 'SMS permission granted — auto-logging active' : 'SMS permission denied by user',
+    reason: readOk
+      ? 'SMS permission granted — auto-logging active'
+      : 'SMS blocked by Android. Tap "Open App Info" below -> top-right ⋮ -> Allow restricted settings -> Permissions -> SMS -> Allow.',
   };
 }
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { isNativeSmsSupported } from '../services/smsAutoReader';
@@ -207,6 +207,16 @@ export function SettingsScreen({
             {autoSmsEnabled ? 'Scan SMS Inbox Now (Last 7 Days)' : 'Allow SMS Permission & Auto-Read'}
           </Text>
         </Pressable>
+        {isNativeSmsSupported() && !autoSmsEnabled ? (
+          <Pressable
+            style={[styles.saveBtn, { backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border, marginTop: 8 }]}
+            onPress={() => Linking.openSettings()}
+          >
+            <Text style={[styles.saveBtnText, { color: theme.text, fontSize: 13 }]}>
+              Open Android App Info (Allow Restricted Settings)
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <Pressable style={styles.logoutBtn} onPress={onSignOut}>
