@@ -1,0 +1,186 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { withAndroidManifest, withDangerousMod, withMainApplication } = require('@expo/config-plugins');
+
+function smsModuleSource(pkg) {
+  return `package ${pkg}
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Telephony
+import androidx.core.content.ContextCompat
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.modules.core.DeviceEventManagerModule
+
+class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactContextBaseJavaModule(reactCtx) {
+  private var receiver: BroadcastReceiver? = null
+
+  override fun getName(): String = "FinleySms"
+
+  @ReactMethod
+  fun addListener(eventName: String) {}
+
+  @ReactMethod
+  fun removeListeners(count: Int) {}
+
+  @ReactMethod
+  fun readInbox(sinceMs: Double, limit: Int, promise: Promise) {
+    val hasPerm = ContextCompat.checkSelfPermission(reactCtx, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+    if (!hasPerm) {
+      promise.reject("PERMISSION_DENIED", "READ_SMS permission not granted")
+      return
+    }
+    try {
+      val result = Arguments.createArray()
+      val cursor = reactCtx.contentResolver.query(
+        Telephony.Sms.Inbox.CONTENT_URI,
+        arrayOf("address", "body", "date"),
+        "date >= ?",
+        arrayOf(sinceMs.toLong().toString()),
+        "date DESC"
+      )
+      cursor?.use { c ->
+        val addrIdx = c.getColumnIndex("address")
+        val bodyIdx = c.getColumnIndex("body")
+        val dateIdx = c.getColumnIndex("date")
+        var count = 0
+        while (c.moveToNext() && count < limit) {
+          val item = Arguments.createMap()
+          item.putString("address", if (addrIdx >= 0) c.getString(addrIdx) ?: "" else "")
+          item.putString("body", if (bodyIdx >= 0) c.getString(bodyIdx) ?: "" else "")
+          item.putDouble("dateMs", if (dateIdx >= 0) c.getLong(dateIdx).toDouble() else 0.0)
+          result.pushMap(item)
+          count++
+        }
+      }
+      promise.resolve(result)
+    } catch (e: Exception) {
+      promise.reject("SMS_READ_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun startListening() {
+    if (receiver != null) return
+    val hasPerm = ContextCompat.checkSelfPermission(reactCtx, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+    if (!hasPerm) return
+
+    val br = object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
+        val combinedBody = StringBuilder()
+        var sender = ""
+        var ts = System.currentTimeMillis().toDouble()
+        for (msg in messages) {
+          if (sender.isEmpty()) sender = msg.displayOriginatingAddress ?: ""
+          combinedBody.append(msg.displayMessageBody ?: "")
+          ts = msg.timestampMillis.toDouble()
+        }
+        val payload = Arguments.createMap()
+        payload.putString("address", sender)
+        payload.putString("body", combinedBody.toString())
+        payload.putDouble("dateMs", ts)
+        reactCtx
+          .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+          .emit("FinleySmsReceived", payload)
+      }
+    }
+
+    val filter = IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      reactCtx.registerReceiver(br, filter, Context.RECEIVER_EXPORTED)
+    } else {
+      reactCtx.registerReceiver(br, filter)
+    }
+    receiver = br
+  }
+
+  @ReactMethod
+  fun stopListening() {
+    receiver?.let {
+      try {
+        reactCtx.unregisterReceiver(it)
+      } catch (_: Exception) {}
+    }
+    receiver = null
+  }
+}
+`;
+}
+
+function smsPackageSource(pkg) {
+  return `package ${pkg}
+
+import com.facebook.react.ReactPackage
+import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.uimanager.ViewManager
+
+class FinleySmsPackage : ReactPackage {
+  override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
+    listOf(FinleySmsModule(reactContext))
+
+  override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
+    emptyList()
+}
+`;
+}
+
+module.exports = function withAndroidSms(config) {
+  config = withAndroidManifest(config, (cfg) => {
+    const manifest = cfg.modResults.manifest;
+    manifest['uses-permission'] = manifest['uses-permission'] || [];
+    const needed = ['android.permission.READ_SMS', 'android.permission.RECEIVE_SMS'];
+    for (const perm of needed) {
+      const exists = manifest['uses-permission'].some((p) => p.$?.['android:name'] === perm);
+      if (!exists) {
+        manifest['uses-permission'].push({ $: { 'android:name': perm } });
+      }
+    }
+    if (manifest.application?.[0]?.$) {
+      manifest.application[0].$['android:usesCleartextTraffic'] = 'true';
+    }
+    return cfg;
+  });
+
+  config = withDangerousMod(config, [
+    'android',
+    async (cfg) => {
+      const pkg = cfg.android?.package || 'com.finley.app';
+      const javaDir = path.join(cfg.modRequest.platformProjectRoot, 'app', 'src', 'main', 'java', ...pkg.split('.'));
+      fs.mkdirSync(javaDir, { recursive: true });
+      fs.writeFileSync(path.join(javaDir, 'FinleySmsModule.kt'), smsModuleSource(pkg));
+      fs.writeFileSync(path.join(javaDir, 'FinleySmsPackage.kt'), smsPackageSource(pkg));
+      return cfg;
+    },
+  ]);
+
+  config = withMainApplication(config, (cfg) => {
+    const pkg = cfg.android?.package || 'com.finley.app';
+    let src = cfg.modResults.contents;
+    const importLine = `import ${pkg}.FinleySmsPackage`;
+    if (!src.includes(importLine)) {
+      src = src.replace(/^(package [^\n]+\n)/, `$1\n${importLine}\n`);
+    }
+    if (!src.includes('FinleySmsPackage()')) {
+      src = src.replace(
+        'PackageList(this).packages.apply {',
+        'PackageList(this).packages.apply {\n              add(FinleySmsPackage())'
+      );
+    }
+    cfg.modResults.contents = src;
+    return cfg;
+  });
+
+  return config;
+};

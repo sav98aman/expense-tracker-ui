@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "Finley",
+    "slug": "finley",
+    "version": "1.0.0",
+    "scheme": "finley",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.finley.app"
+    },
+    "android": {
+      "package": "com.finley",
+      "permissions": [
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ]
+    },
+    "plugins": [
+      "./plugins/withAndroidSms"
+    ]
+  }
+}

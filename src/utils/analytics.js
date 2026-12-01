@@ -1,0 +1,178 @@
+export function buildRichAnalytics(data) {
+  const { summary, transactions = [], categories = [], settings = {}, rollups = [] } = data;
+  const salary = Number(settings.MonthlySalary ?? summary.salary ?? 0);
+  const activeExpenses = transactions.filter((t) => !t.deleted && t.type === 'Expense');
+
+  const needs = summary.categories
+    .filter((c) => c.type === 'Expense' && c.isFixed)
+    .reduce((s, c) => s + c.actual, 0);
+  const wants = summary.categories
+    .filter((c) => c.type === 'Expense' && !c.isFixed)
+    .reduce((s, c) => s + c.actual, 0);
+  const wealth = summary.totalInvested + Math.max(0, summary.left);
+
+  // Payment Mode Breakdown
+  const modeMap = new Map();
+  for (const t of transactions) {
+    if (t.deleted) continue;
+    const mode = t.paymentMode || 'UPI';
+    const cur = modeMap.get(mode) || { mode, amount: 0, count: 0 };
+    cur.amount += Number(t.myShareAmount ?? t.amount);
+    cur.count += 1;
+    modeMap.set(mode, cur);
+  }
+  const paymentModes = Array.from(modeMap.values()).sort((a, b) => b.amount - a.amount);
+
+  // Weekday vs Weekend + Daily Heatmap + Week-wise Breakdown (W1..W4)
+  let weekdaySum = 0;
+  const weekdayDays = new Set();
+  let weekendSum = 0;
+  const weekendDays = new Set();
+  const dailyMap = new Map();
+  const dailyInvMap = new Map();
+  const dailyTxMap = new Map();
+  const weeks = [
+    { key: 'W1', label: 'Week 1 (1–7)', spent: 0, invested: 0, count: 0 },
+    { key: 'W2', label: 'Week 2 (8–14)', spent: 0, invested: 0, count: 0 },
+    { key: 'W3', label: 'Week 3 (15–21)', spent: 0, invested: 0, count: 0 },
+    { key: 'W4', label: 'Week 4 (22–31)', spent: 0, invested: 0, count: 0 },
+  ];
+
+  for (const t of transactions) {
+    if (t.deleted) continue;
+    const amt = Number(t.myShareAmount ?? t.amount);
+    const dayNum = Number(t.date.slice(8, 10));
+    const wIdx = dayNum <= 7 ? 0 : dayNum <= 14 ? 1 : dayNum <= 21 ? 2 : 3;
+    weeks[wIdx].count += 1;
+    if (t.type === 'Investment') {
+      weeks[wIdx].invested += amt;
+      dailyInvMap.set(dayNum, (dailyInvMap.get(dayNum) || 0) + amt);
+    } else {
+      weeks[wIdx].spent += amt;
+    }
+    const list = dailyTxMap.get(dayNum) || [];
+    list.push(t);
+    dailyTxMap.set(dayNum, list);
+  }
+
+  for (const t of activeExpenses) {
+    const amt = Number(t.myShareAmount ?? t.amount);
+    const dayNum = Number(t.date.slice(8, 10));
+    dailyMap.set(dayNum, (dailyMap.get(dayNum) || 0) + amt);
+    const dow = new Date(`${t.date}T12:00:00Z`).getUTCDay();
+    if (dow === 0 || dow === 6) {
+      weekendSum += amt;
+      weekendDays.add(t.date);
+    } else {
+      weekdaySum += amt;
+      weekdayDays.add(t.date);
+    }
+  }
+
+  const weekdayAvg = weekdayDays.size ? Math.round(weekdaySum / weekdayDays.size) : 0;
+  const weekendAvg = weekendDays.size ? Math.round(weekendSum / weekendDays.size) : 0;
+
+  // Micro-leaks (< 500) & Payday Burn Spike (Days 1-7)
+  const microLeaks = activeExpenses.filter((t) => Number(t.myShareAmount ?? t.amount) < 500);
+  const microLeakTotal = microLeaks.reduce((s, t) => s + Number(t.myShareAmount ?? t.amount), 0);
+  const first7DaysSpend = activeExpenses
+    .filter((t) => Number(t.date.slice(8, 10)) <= 7)
+    .reduce((s, t) => s + Number(t.myShareAmount ?? t.amount), 0);
+  const paydayBurnPct = summary.totalSpent > 0 ? Math.round((first7DaysSpend / summary.totalSpent) * 100) : 0;
+
+  // Mood / Happiness ROI
+  const moodTotals = { Essential: 0, Joy: 0, Regret: 0, None: 0 };
+  for (const t of activeExpenses) {
+    const k = moodTotals[t.moodTag] !== undefined ? t.moodTag : 'None';
+    moodTotals[k] += Number(t.myShareAmount ?? t.amount);
+  }
+
+  // Pareto 80/20 on Variable Spend
+  const varCats = summary.categories
+    .filter((c) => c.type === 'Expense')
+    .sort((a, b) => b.actual - a.actual);
+  const totalExp = Math.max(1, summary.totalSpent);
+  let cumulative = 0;
+  const paretoTop = [];
+  for (const c of varCats) {
+    if (c.actual <= 0) continue;
+    cumulative += c.actual;
+    paretoTop.push({ category: c.category, icon: c.icon, amount: c.actual, sharePct: Math.round((c.actual / totalExp) * 100) });
+    if (cumulative / totalExp >= 0.8 && paretoTop.length >= 2) break;
+  }
+
+  // Burn Forecast
+  const daysElapsed = Math.max(1, summary.daysElapsed || 1);
+  const daysRemaining = Math.max(1, summary.daysRemaining || 1);
+  const dailyVarRate = wants / daysElapsed;
+  const projectedMonthSpend = Math.round(needs + wants + dailyVarRate * (daysRemaining - 1));
+  const totalExpenseBudget = categories
+    .filter((c) => c.type === 'Expense')
+    .reduce((s, c) => s + Number(c.monthlyBudget || 0), 0);
+
+  // Health Score (0-100)
+  const hasActivity = transactions.some((t) => !t.deleted) || salary > 0;
+  const savingsRate = salary > 0 ? Math.max(0, (summary.totalInvested + Math.max(0, summary.left)) / salary) : 0;
+  const budgetAdherence =
+    totalExpenseBudget > 0 ? Math.max(0, 1 - Math.max(0, summary.totalSpent - totalExpenseBudget) / totalExpenseBudget) : 1;
+  const invTarget = categories
+    .filter((c) => c.type === 'Investment')
+    .reduce((s, c) => s + Number(c.monthlyBudget || 0), 0);
+  const invRatio = invTarget > 0 ? Math.min(1, summary.totalInvested / invTarget) : 1;
+  const healthScore = hasActivity
+    ? Math.min(100, Math.round(savingsRate * 100 * 0.4 + budgetAdherence * 35 + invRatio * 25))
+    : 0;
+
+  // 6-Month Trend from PostgreSQL rollups (no hardcoded demo rows)
+  const rollupMap = new Map();
+  for (const r of rollups) {
+    const row = rollupMap.get(r.monthKey) || { monthKey: r.monthKey, spent: 0, invested: 0 };
+    if (r.type === 'Investment') row.invested += r.totalMyShare;
+    else row.spent += r.totalMyShare;
+    rollupMap.set(r.monthKey, row);
+  }
+  if (!rollupMap.has(summary.monthKey)) {
+    rollupMap.set(summary.monthKey, {
+      monthKey: summary.monthKey,
+      spent: summary.totalSpent,
+      invested: summary.totalInvested,
+    });
+  }
+  const sixMonthTrend = Array.from(rollupMap.values())
+    .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
+    .slice(-6);
+
+  const momComparison = varCats.map((c) => ({
+    category: c.category,
+    icon: c.icon,
+    current: c.actual,
+    previous: 0,
+    changePct: c.actual > 0 ? 100 : 0,
+  }));
+
+  return {
+    healthScore,
+    needs,
+    wants,
+    wealth,
+    needsPct: salary > 0 ? Math.round((needs / salary) * 100) : 0,
+    wantsPct: salary > 0 ? Math.round((wants / salary) * 100) : 0,
+    wealthPct: salary > 0 ? Math.round((wealth / salary) * 100) : 0,
+    paymentModes,
+    weekdayAvg,
+    weekendAvg,
+    dailyMap,
+    dailyInvMap,
+    dailyTxMap,
+    weeklyBreakdown: weeks,
+    microLeakCount: microLeaks.length,
+    microLeakTotal,
+    paydayBurnPct,
+    moodTotals,
+    paretoTop,
+    projectedMonthSpend,
+    totalExpenseBudget,
+    momComparison,
+    sixMonthTrend,
+  };
+}

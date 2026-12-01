@@ -1,0 +1,377 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import { StatusBar } from 'expo-status-bar';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { api } from './src/services/api';
+import { auth, isFirebaseConfigured } from './src/services/firebase';
+import {
+  checkSmsPermissionGranted,
+  isNativeSmsSupported,
+  requestSmsPermission,
+  scanInboxAndAutoLog,
+  subscribeToIncomingSms,
+} from './src/services/smsAutoReader';
+import { getTheme } from './src/theme';
+import { shiftMonth } from './src/utils/format';
+import { LoginScreen } from './src/screens/LoginScreen';
+import { HomeScreen } from './src/screens/HomeScreen';
+import { AddScreen } from './src/screens/AddScreen';
+import { ExpensesScreen } from './src/screens/ExpensesScreen';
+import { InsightsScreen } from './src/screens/InsightsScreen';
+import { SettingsScreen } from './src/screens/SettingsScreen';
+import { AdminScreen } from './src/screens/AdminScreen';
+
+const BASE_TABS = [
+  { key: 'home', label: 'Home', icon: 'home-outline', activeIcon: 'home' },
+  { key: 'expenses', label: 'Ledger', icon: 'receipt-outline', activeIcon: 'receipt' },
+  { key: 'add', label: 'Add', icon: 'add', activeIcon: 'add' },
+  { key: 'insights', label: 'Analytics', icon: 'pie-chart-outline', activeIcon: 'pie-chart' },
+  { key: 'settings', label: 'Settings', icon: 'settings-outline', activeIcon: 'settings' },
+];
+
+export default function App() {
+  const [user, setUser] = useState(isFirebaseConfigured ? undefined : null);
+  const [themeMode, setThemeMode] = useState('light');
+  const [tab, setTab] = useState('home');
+  const [monthKey, setMonthKey] = useState(() => new Date().toISOString().slice(0, 7));
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [stealth, setStealth] = useState(false);
+  const [undoId, setUndoId] = useState('');
+  const [autoSmsEnabled, setAutoSmsEnabled] = useState(false);
+  const [smsStatusMsg, setSmsStatusMsg] = useState('');
+  const syncedUidRef = useRef('');
+
+  const theme = getTheme(themeMode);
+  const toggleTheme = () => setThemeMode((m) => (m === 'light' ? 'dark' : 'light'));
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setUser(null);
+      return;
+    }
+    return onAuthStateChanged(auth, (u) => {
+      if (!u) syncedUidRef.current = '';
+      setUser(u || null);
+    });
+  }, []);
+
+  const loadBootstrap = useCallback(async (targetMonth = monthKey) => {
+    if (!auth?.currentUser) return;
+    setLoading(true);
+    setError('');
+    try {
+      if (syncedUidRef.current !== auth.currentUser.uid) {
+        await api.syncSession({ platform: Platform.OS });
+        syncedUidRef.current = auth.currentUser.uid;
+      }
+      const res = await api.bootstrap(targetMonth);
+      setData(res);
+    } catch (err) {
+      setError(err.message || 'Could not sync with PostgreSQL backend');
+    } finally {
+      setLoading(false);
+    }
+  }, [monthKey]);
+
+  useEffect(() => {
+    if (user) loadBootstrap(monthKey);
+    else setData(null);
+  }, [user, monthKey, loadBootstrap]);
+
+  const role = data?.user?.role || 'user';
+  const isAdmin = role === 'admin';
+
+  const tabs = useMemo(() => {
+    if (!isAdmin) return BASE_TABS;
+    return [
+      ...BASE_TABS,
+      { key: 'admin', label: 'Admin', icon: 'shield-checkmark-outline', activeIcon: 'shield-checkmark' },
+    ];
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (tab === 'admin' && !isAdmin) setTab('home');
+  }, [tab, isAdmin]);
+
+  const handleAdd = useCallback(async (payload) => {
+    await api.addExpense(payload);
+    await loadBootstrap(monthKey);
+  }, [monthKey, loadBootstrap]);
+
+  async function handleUpdate(id, patch) {
+    await api.updateExpense(id, patch);
+    await loadBootstrap(monthKey);
+  }
+
+  async function handleDelete(id) {
+    await api.deleteExpense(id);
+    setUndoId(id);
+    await loadBootstrap(monthKey);
+    setTimeout(() => setUndoId((curr) => (curr === id ? '' : curr)), 6000);
+  }
+
+  async function handleUndoDelete() {
+    if (!undoId) return;
+    const id = undoId;
+    setUndoId('');
+    await api.restoreExpense(id);
+    await loadBootstrap(monthKey);
+  }
+
+  async function handleSaveSettings(patch) {
+    await api.saveSettings(patch);
+    await loadBootstrap(monthKey);
+  }
+
+  useEffect(() => {
+    checkSmsPermissionGranted().then((ok) => {
+      if (ok) setAutoSmsEnabled(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!autoSmsEnabled || !data || !isNativeSmsSupported()) return;
+    const existingIds = new Set(data.transactions.map((t) => t.id));
+    scanInboxAndAutoLog({
+      categories: data.categories,
+      existingIds,
+      onCreateTx: handleAdd,
+    })
+      .then((scan) => {
+        if (scan.added > 0) {
+          setSmsStatusMsg(`Auto-scanned ${scan.scanned} SMS, added ${scan.added} new entries.`);
+        }
+      })
+      .catch(() => {});
+
+    const unsubscribe = subscribeToIncomingSms({
+      categories: data.categories,
+      existingIds,
+      onCreateTx: handleAdd,
+      onStatus: setSmsStatusMsg,
+    });
+    return unsubscribe;
+  }, [autoSmsEnabled, data?.categories, handleAdd]);
+
+  async function handleEnableAutoSms() {
+    const res = await requestSmsPermission();
+    setSmsStatusMsg(res.reason);
+    if (!res.granted) return;
+    setAutoSmsEnabled(true);
+    if (data) {
+      const existingIds = new Set(data.transactions.map((t) => t.id));
+      const scan = await scanInboxAndAutoLog({
+        categories: data.categories,
+        existingIds,
+        onCreateTx: handleAdd,
+      });
+      setSmsStatusMsg(`Enabled! Scanned ${scan.scanned} SMS, added ${scan.added} new entries.`);
+    }
+  }
+
+  async function handleScanSmsNow() {
+    if (!data) return;
+    const existingIds = new Set(data.transactions.map((t) => t.id));
+    const scan = await scanInboxAndAutoLog({
+      categories: data.categories,
+      existingIds,
+      onCreateTx: handleAdd,
+    });
+    setSmsStatusMsg(`Scanned ${scan.scanned} SMS, auto-added ${scan.added} new entries.`);
+  }
+
+  function handleSignOut() {
+    if (auth) signOut(auth);
+  }
+
+  if (user === undefined) {
+    return (
+      <SafeAreaProvider>
+        <View style={[styles.center, { backgroundColor: theme.bg }]}>
+          <ActivityIndicator size="large" color={theme.emerald} />
+        </View>
+      </SafeAreaProvider>
+    );
+  }
+
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
+        <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
+        {!user ? (
+          <LoginScreen theme={theme} onToggleTheme={toggleTheme} />
+        ) : !data && loading ? (
+          <View style={[styles.center, { backgroundColor: theme.bg }]}>
+            <ActivityIndicator size="large" color={theme.emerald} />
+            <Text style={[styles.syncText, { color: theme.textMuted }]}>Syncing user &amp; records with PostgreSQL...</Text>
+          </View>
+        ) : error && !data ? (
+          <View style={[styles.center, { backgroundColor: theme.bg }]}>
+            <Text style={[styles.errText, { color: theme.rose }]}>{error}</Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Pressable style={[styles.retryBtn, { backgroundColor: theme.heroBg }]} onPress={() => loadBootstrap(monthKey)}>
+                <Text style={styles.retryText}>Retry</Text>
+              </Pressable>
+              <Pressable style={[styles.retryBtn, { backgroundColor: theme.rose }]} onPress={handleSignOut}>
+                <Text style={styles.retryText}>Sign Out</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : data ? (
+          <>
+            <View style={{ flex: 1 }}>
+              {tab === 'home' && (
+                <HomeScreen
+                  theme={theme}
+                  onToggleTheme={toggleTheme}
+                  data={data}
+                  monthKey={monthKey}
+                  onChangeMonth={(d) => setMonthKey((m) => shiftMonth(m, d))}
+                  stealth={stealth}
+                  onToggleStealth={() => setStealth((s) => !s)}
+                  refreshing={loading}
+                  onRefresh={() => loadBootstrap(monthKey)}
+                  onOpenAdd={() => setTab('add')}
+                  onOpenLedger={() => setTab('expenses')}
+                  onOpenInsights={() => setTab('insights')}
+                />
+              )}
+              {tab === 'expenses' && (
+                <ExpensesScreen
+                  theme={theme}
+                  transactions={data.transactions}
+                  categories={data.categories}
+                  settings={data.settings}
+                  stealth={stealth}
+                  onUpdate={handleUpdate}
+                  onDelete={handleDelete}
+                />
+              )}
+              {tab === 'add' && (
+                <AddScreen theme={theme} categories={data.categories} settings={data.settings} onSubmit={handleAdd} />
+              )}
+              {tab === 'insights' && (
+                <InsightsScreen
+                  theme={theme}
+                  monthKey={monthKey}
+                  settings={data.settings}
+                  stealth={stealth}
+                  fullData={data}
+                />
+              )}
+              {tab === 'settings' && (
+                <SettingsScreen
+                  theme={theme}
+                  themeMode={themeMode}
+                  onSetThemeMode={setThemeMode}
+                  user={user}
+                  dbUser={data.user}
+                  settings={data.settings}
+                  currencyPresets={data.currencyPresets}
+                  onSaveSettings={handleSaveSettings}
+                  onSignOut={handleSignOut}
+                  autoSmsEnabled={autoSmsEnabled}
+                  smsStatusMsg={smsStatusMsg}
+                  onEnableAutoSms={handleEnableAutoSms}
+                  onScanSmsNow={handleScanSmsNow}
+                />
+              )}
+              {tab === 'admin' && isAdmin && (
+                <AdminScreen theme={theme} currentUid={user.uid} settings={data.settings} />
+              )}
+            </View>
+
+            {undoId ? (
+              <View style={[styles.undoBar, { backgroundColor: theme.heroBg }]}>
+                <Text style={styles.undoLabel}>Entry deleted</Text>
+                <Pressable onPress={handleUndoDelete}>
+                  <Text style={[styles.undoAction, { color: theme.emerald }]}>UNDO</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            <View
+              style={[
+                styles.tabBar,
+                { backgroundColor: theme.surface, borderTopColor: theme.border },
+                theme.shadow,
+              ]}
+            >
+              {tabs.map((t) => {
+                const active = tab === t.key;
+                if (t.key === 'add') {
+                  return (
+                    <Pressable
+                      key={t.key}
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+                        setTab('add');
+                      }}
+                      style={styles.addWrap}
+                    >
+                      <View
+                        style={[
+                          styles.addCircle,
+                          { backgroundColor: theme.primary },
+                          theme.shadow,
+                        ]}
+                      >
+                        <Ionicons name="add" size={28} color="#fff" />
+                      </View>
+                    </Pressable>
+                  );
+                }
+                return (
+                  <Pressable
+                    key={t.key}
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setTab(t.key);
+                    }}
+                    style={styles.tabItem}
+                  >
+                    <Ionicons
+                      name={active ? t.activeIcon : t.icon}
+                      size={21}
+                      color={active ? theme.primary : theme.textSubtle}
+                    />
+                    <Text
+                      style={[
+                        styles.tabLabel,
+                        { color: active ? theme.primary : theme.textMuted, fontWeight: active ? '800' : '600' },
+                      ]}
+                    >
+                      {t.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
+  syncText: { marginTop: 12, fontWeight: '600' },
+  errText: { textAlign: 'center', marginBottom: 12 },
+  retryBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 },
+  retryText: { color: '#fff', fontWeight: '700' },
+  undoBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 14 },
+  undoLabel: { color: '#fff', fontWeight: '600' },
+  undoAction: { fontWeight: '800' },
+  tabBar: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, paddingVertical: 8, paddingHorizontal: 6 },
+  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  tabLabel: { fontSize: 10 },
+  addWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', marginTop: -22 },
+  addCircle: { width: 52, height: 52, borderRadius: 99, alignItems: 'center', justifyContent: 'center' },
+});
