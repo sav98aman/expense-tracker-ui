@@ -76,7 +76,9 @@ export function parseBankSmsClient(rawText, categories = []) {
 
   const merchant = extractMerchant(text);
   const isInv = INVESTMENT_HINTS.test(`${merchant} ${text}`);
-  let category = categories[0]?.category || 'Food & Dining';
+  const fallbackExpense =
+    categories.find((c) => c.category === 'Other') || categories.find((c) => c.type === 'Expense');
+  let category = fallbackExpense ? fallbackExpense.category : 'Other';
   for (const [re, target] of CATEGORY_RULES) {
     if (re.test(`${merchant} ${text}`)) {
       const found = categories.find((c) => c.category.toLowerCase().includes(target.split(' ')[0].toLowerCase()));

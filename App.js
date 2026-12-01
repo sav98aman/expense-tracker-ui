@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -44,7 +44,9 @@ export default function App() {
   const [undoId, setUndoId] = useState('');
   const [autoSmsEnabled, setAutoSmsEnabled] = useState(false);
   const [smsStatusMsg, setSmsStatusMsg] = useState('');
+  const [smsToast, setSmsToast] = useState('');
   const syncedUidRef = useRef('');
+  const seenSmsIdsRef = useRef(new Set());
 
   const theme = getTheme(themeMode);
   const toggleTheme = () => setThemeMode((m) => (m === 'light' ? 'dark' : 'light'));
@@ -134,55 +136,72 @@ export default function App() {
     });
   }, []);
 
+  const runInboxScan = useCallback(
+    async (prefix = '') => {
+      if (!data || !isNativeSmsSupported()) return { added: 0, scanned: 0 };
+      const existingIds = seenSmsIdsRef.current;
+      for (const t of data.transactions) existingIds.add(t.id);
+
+      const scan = await scanInboxAndAutoLog({
+        categories: data.categories,
+        existingIds,
+        saveTx: (tx) => api.addExpense(tx),
+        onFinishBatch: () => loadBootstrap(monthKey),
+      });
+      if (scan.added > 0) {
+        const msg = `${prefix}Auto-added ${scan.added} SMS ${scan.added === 1 ? 'entry' : 'entries'} to Ledger.`;
+        setSmsStatusMsg(msg);
+        setSmsToast(msg);
+        setTimeout(() => setSmsToast(''), 5000);
+      } else if (prefix) {
+        setSmsStatusMsg(`Scanned ${scan.scanned} SMS — all up to date.`);
+      }
+      return scan;
+    },
+    [data, loadBootstrap, monthKey]
+  );
+
   useEffect(() => {
     if (!autoSmsEnabled || !data || !isNativeSmsSupported()) return;
-    const existingIds = new Set(data.transactions.map((t) => t.id));
-    scanInboxAndAutoLog({
-      categories: data.categories,
-      existingIds,
-      onCreateTx: handleAdd,
-    })
-      .then((scan) => {
-        if (scan.added > 0) {
-          setSmsStatusMsg(`Auto-scanned ${scan.scanned} SMS, added ${scan.added} new entries.`);
-        }
-      })
-      .catch(() => {});
+    const existingIds = seenSmsIdsRef.current;
+    for (const t of data.transactions) existingIds.add(t.id);
 
-    const unsubscribe = subscribeToIncomingSms({
+    runInboxScan();
+
+    const unsubscribeSms = subscribeToIncomingSms({
       categories: data.categories,
       existingIds,
-      onCreateTx: handleAdd,
+      saveTx: (tx) => api.addExpense(tx),
+      onAfterAdd: async (tx) => {
+        await loadBootstrap(monthKey);
+        const msg = `Auto-logged SMS: ${tx.category} (${tx.amount})`;
+        setSmsToast(msg);
+        setTimeout(() => setSmsToast(''), 5000);
+      },
       onStatus: setSmsStatusMsg,
     });
-    return unsubscribe;
-  }, [autoSmsEnabled, data?.categories, handleAdd]);
+
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') runInboxScan();
+    });
+
+    return () => {
+      unsubscribeSms();
+      appSub.remove();
+    };
+  }, [autoSmsEnabled, data?.categories, loadBootstrap, monthKey, runInboxScan]);
 
   async function handleEnableAutoSms() {
     const res = await requestSmsPermission();
     setSmsStatusMsg(res.reason);
     if (!res.granted) return;
     setAutoSmsEnabled(true);
-    if (data) {
-      const existingIds = new Set(data.transactions.map((t) => t.id));
-      const scan = await scanInboxAndAutoLog({
-        categories: data.categories,
-        existingIds,
-        onCreateTx: handleAdd,
-      });
-      setSmsStatusMsg(`Enabled! Scanned ${scan.scanned} SMS, added ${scan.added} new entries.`);
-    }
+    if (data) await runInboxScan('Enabled! ');
   }
 
   async function handleScanSmsNow() {
     if (!data) return;
-    const existingIds = new Set(data.transactions.map((t) => t.id));
-    const scan = await scanInboxAndAutoLog({
-      categories: data.categories,
-      existingIds,
-      onCreateTx: handleAdd,
-    });
-    setSmsStatusMsg(`Scanned ${scan.scanned} SMS, auto-added ${scan.added} new entries.`);
+    await runInboxScan('Manual scan: ');
   }
 
   function handleSignOut() {
@@ -285,6 +304,19 @@ export default function App() {
                 <AdminScreen theme={theme} currentUid={user.uid} settings={data.settings} />
               )}
             </View>
+
+            {smsToast ? (
+              <Pressable
+                onPress={() => {
+                  setSmsToast('');
+                  setTab('expenses');
+                }}
+                style={[styles.undoBar, { backgroundColor: theme.emerald }]}
+              >
+                <Text style={styles.undoLabel}>{smsToast}</Text>
+                <Text style={[styles.undoAction, { color: '#fff' }]}>VIEW HISTORY</Text>
+              </Pressable>
+            ) : null}
 
             {undoId ? (
               <View style={[styles.undoBar, { backgroundColor: theme.heroBg }]}>

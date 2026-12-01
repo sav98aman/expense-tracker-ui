@@ -3,19 +3,28 @@ import { parseBankSmsClient } from '../utils/smsParser';
 
 const FinleySms = NativeModules.FinleySms;
 
+function toLocalIsoDate(ms) {
+  const d = ms ? new Date(ms) : new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export function isNativeSmsSupported() {
   return Platform.OS === 'android' && Boolean(FinleySms);
 }
 
 export async function requestSmsPermission() {
   if (Platform.OS !== 'android') {
-    return { granted: false, reason: 'Automatic SMS reading is only supported by Android.' };
+    return { granted: false, reason: 'Automatic SMS reading is only supported on Android.' };
   }
   if (!FinleySms) {
     return {
       granted: false,
       needsApk: true,
-      reason: 'Expo Go blocks READ_SMS permission. Build the Android APK (npx eas build -p android --profile preview) for automatic SMS capture, or use + → Auto SMS in Expo Go.',
+      reason:
+        'Expo Go blocks READ_SMS permission. Build the Android APK (npx eas-cli build -p android --profile preview) for automatic SMS capture, or use + -> Auto SMS.',
     };
   }
 
@@ -29,7 +38,7 @@ export async function requestSmsPermission() {
   return {
     granted: readOk,
     liveSupported: recvOk,
-    reason: readOk ? 'SMS permission granted' : 'SMS permission denied by user',
+    reason: readOk ? 'SMS permission granted — auto-logging active' : 'SMS permission denied by user',
   };
 }
 
@@ -38,7 +47,7 @@ export async function checkSmsPermissionGranted() {
   return PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_SMS);
 }
 
-export async function scanInboxAndAutoLog({ categories, existingIds, onCreateTx, daysBack = 7 }) {
+export async function scanInboxAndAutoLog({ categories, existingIds, saveTx, onFinishBatch, daysBack = 7 }) {
   if (!isNativeSmsSupported()) return { added: 0, scanned: 0 };
   const hasPerm = await checkSmsPermissionGranted();
   if (!hasPerm) return { added: 0, scanned: 0 };
@@ -52,35 +61,43 @@ export async function scanInboxAndAutoLog({ categories, existingIds, onCreateTx,
     if (parsed.ignored) continue;
     const tx = {
       ...parsed.transaction,
-      date: sms.dateMs ? new Date(sms.dateMs).toISOString().slice(0, 10) : parsed.transaction.date,
+      date: sms.dateMs ? toLocalIsoDate(sms.dateMs) : parsed.transaction.date,
     };
     if (existingIds.has(tx.id)) continue;
     existingIds.add(tx.id);
-    await onCreateTx(tx);
-    added += 1;
+    const res = await saveTx(tx);
+    if (!res?.deduplicated) added += 1;
   }
 
+  if (added > 0 && onFinishBatch) await onFinishBatch();
   return { added, scanned: (messages || []).length };
 }
 
-export function subscribeToIncomingSms({ categories, existingIds, onCreateTx, onStatus }) {
+export function subscribeToIncomingSms({ categories, existingIds, saveTx, onAfterAdd, onStatus }) {
   if (!isNativeSmsSupported()) return () => {};
   FinleySms.startListening();
   const emitter = new NativeEventEmitter(FinleySms);
   const sub = emitter.addListener('FinleySmsReceived', async (sms) => {
-    const parsed = parseBankSmsClient(sms?.body, categories);
-    if (parsed.ignored) {
-      onStatus?.(`Ignored non-debit SMS (${parsed.reason})`);
-      return;
+    try {
+      const parsed = parseBankSmsClient(sms?.body, categories);
+      if (parsed.ignored) {
+        onStatus?.(`Ignored non-debit SMS (${parsed.reason})`);
+        return;
+      }
+      const tx = {
+        ...parsed.transaction,
+        date: sms?.dateMs ? toLocalIsoDate(sms.dateMs) : parsed.transaction.date,
+      };
+      if (existingIds.has(tx.id)) return;
+      existingIds.add(tx.id);
+      const res = await saveTx(tx);
+      if (!res?.deduplicated) {
+        await onAfterAdd?.(tx);
+        onStatus?.(`Auto-logged SMS: ${tx.category} (${tx.amount})`);
+      }
+    } catch (err) {
+      onStatus?.(`SMS auto-save failed: ${err?.message || 'Error'}`);
     }
-    const tx = {
-      ...parsed.transaction,
-      date: sms?.dateMs ? new Date(sms.dateMs).toISOString().slice(0, 10) : parsed.transaction.date,
-    };
-    if (existingIds.has(tx.id)) return;
-    existingIds.add(tx.id);
-    await onCreateTx(tx);
-    onStatus?.(`Live SMS logged: ${tx.category} (${tx.amount})`);
   });
 
   return () => {

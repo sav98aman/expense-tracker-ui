@@ -6,8 +6,21 @@
     "preview": {
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://expense-tracker-wu45.onrender.com",
+        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyBpkwgu6einoJP71i7uoTO3sFxd2GvloMo",
+        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "expense-tracker-705c4.firebaseapp.com",
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "expense-tracker-705c4"
       }
     },
-    "production": {}
+    "production": {
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://expense-tracker-wu45.onrender.com",
+        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyBpkwgu6einoJP71i7uoTO3sFxd2GvloMo",
+        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "expense-tracker-705c4.firebaseapp.com",
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "expense-tracker-705c4"
+      }
+    }
   }
 }
