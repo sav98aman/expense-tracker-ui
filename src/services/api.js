@@ -1,11 +1,6 @@
-import { Platform } from 'react-native';
 import { auth } from './firebase';
 
-const rawEnvUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
-export const API_URL =
-  Platform.OS === 'web' && typeof window !== 'undefined' && window.location.hostname === 'localhost'
-    ? 'http://localhost:4000'
-    : rawEnvUrl;
+export const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
 
 async function request(path, options = {}) {
   const user = auth?.currentUser;
