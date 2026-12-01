@@ -19,6 +19,12 @@
     },
     "plugins": [
       "./plugins/withAndroidSms"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "896c7455-2f1b-4b69-864a-a5ec1e564bcf"
+      }
+    },
+    "owner": "sav98aman"
   }
 }
