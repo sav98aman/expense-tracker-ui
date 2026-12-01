@@ -29,9 +29,18 @@ elif [ -x "$ANDROID_HOME/bin/sdkmanager" ]; then
   SDKMANAGER="$ANDROID_HOME/bin/sdkmanager"
 fi
 
+NDK_VER="27.1.12297006"
+if [ -d "$ANDROID_HOME/ndk/$NDK_VER" ] && [ ! -f "$ANDROID_HOME/ndk/$NDK_VER/source.properties" ]; then
+  echo "Removing incomplete NDK $NDK_VER folder..."
+  rm -rf "$ANDROID_HOME/ndk/$NDK_VER"
+fi
+
 if [ -n "$SDKMANAGER" ]; then
   yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
-  "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platform-tools" >/dev/null
+  if [ ! -f "$ANDROID_HOME/ndk/$NDK_VER/source.properties" ] || [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
+    echo "Installing Android SDK 37 + NDK $NDK_VER (first-time setup, please wait)..."
+    "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;$NDK_VER"
+  fi
 fi
 
 echo "Using JAVA_HOME=$JAVA_HOME"
