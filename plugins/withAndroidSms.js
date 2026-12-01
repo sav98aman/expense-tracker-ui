@@ -97,10 +97,11 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
     }
 
     val filter = IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
+    val broadcastPerm = Manifest.permission.BROADCAST_SMS
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      reactCtx.registerReceiver(br, filter, Context.RECEIVER_EXPORTED)
+      reactCtx.registerReceiver(br, filter, broadcastPerm, null, Context.RECEIVER_EXPORTED)
     } else {
-      reactCtx.registerReceiver(br, filter)
+      reactCtx.registerReceiver(br, filter, broadcastPerm, null)
     }
     receiver = br
   }
@@ -146,9 +147,6 @@ module.exports = function withAndroidSms(config) {
       if (!exists) {
         manifest['uses-permission'].push({ $: { 'android:name': perm } });
       }
-    }
-    if (manifest.application?.[0]?.$) {
-      manifest.application[0].$['android:usesCleartextTraffic'] = 'true';
     }
     return cfg;
   });
