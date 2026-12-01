@@ -2,29 +2,27 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import {
-  createUserWithEmailAndPassword,
-  GoogleAuthProvider,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-} from 'firebase/auth';
+import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { api } from '../services/api';
 import { auth, isFirebaseConfigured } from '../services/firebase';
+import { setSession } from '../services/session';
 
-export function LoginScreen({ theme, onToggleTheme }) {
+export function LoginScreen({ theme, onToggleTheme, onSessionLogin }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [isSignUp, setIsSignUp] = useState(false);
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
   async function handleGoogleLogin() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     if (!isFirebaseConfigured || !auth) {
-      setError('Firebase config is missing in mobile/.env.');
+      setError('Firebase config is missing.');
       return;
     }
     if (Platform.OS !== 'web') {
-      setError('Use Email & Password below on Expo Go, or sign in with Google on Web (http://localhost:8081).');
+      setError('Please sign in with Email & Password below.');
       return;
     }
     setError('');
@@ -42,22 +40,19 @@ export function LoginScreen({ theme, onToggleTheme }) {
 
   async function handleEmailAuth() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    if (!isFirebaseConfigured || !auth) {
-      setError('Firebase config is missing in mobile/.env.');
-      return;
-    }
-    if (!email.trim() || password.length < 6) {
+    const cleanEmail = email.trim();
+    if (!cleanEmail || password.length < 6) {
       setError('Enter a valid email and password (6+ characters).');
       return;
     }
     setError('');
     setLoading(true);
     try {
-      if (isSignUp) {
-        await createUserWithEmailAndPassword(auth, email.trim(), password);
-      } else {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
-      }
+      const res = isSignUp
+        ? await api.registerEmail({ email: cleanEmail, password, displayName: name.trim(), platform: Platform.OS })
+        : await api.loginEmail({ email: cleanEmail, password, platform: Platform.OS });
+      setSession({ token: res.token, user: res.user });
+      onSessionLogin?.(res.user);
     } catch (err) {
       setError(err.message || 'Authentication failed');
     } finally {
@@ -104,28 +99,41 @@ export function LoginScreen({ theme, onToggleTheme }) {
         </View>
 
         <Text style={[styles.title, { color: theme.text }]}>
-          Sign in with Google or Email.
+          {Platform.OS === 'web' ? 'Sign in with Google or Email.' : 'Sign in to Finley.'}
         </Text>
         <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-          Your profile, role (User / Admin), entries, metadata, and analytics are stored live in PostgreSQL.
+          Your profile, role (User / Admin), entries, and analytics sync live with PostgreSQL.
         </Text>
 
-        <Pressable
-          style={[styles.googleBtn, { backgroundColor: theme.primary }]}
-          onPress={handleGoogleLogin}
-          disabled={loading}
-        >
-          <Ionicons name="logo-google" size={18} color="#fff" />
-          <Text style={[styles.primaryBtnText, { color: '#fff' }]}>Continue with Google</Text>
-        </Pressable>
+        {Platform.OS === 'web' ? (
+          <>
+            <Pressable
+              style={[styles.googleBtn, { backgroundColor: theme.primary }]}
+              onPress={handleGoogleLogin}
+              disabled={loading}
+            >
+              <Ionicons name="logo-google" size={18} color="#fff" />
+              <Text style={[styles.primaryBtnText, { color: '#fff' }]}>Continue with Google</Text>
+            </Pressable>
 
-        <View style={styles.dividerRow}>
-          <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
-          <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textMuted }}>OR EMAIL</Text>
-          <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
-        </View>
+            <View style={styles.dividerRow}>
+              <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
+              <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textMuted }}>OR EMAIL</Text>
+              <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
+            </View>
+          </>
+        ) : null}
 
         <View style={[styles.authBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+          {isSignUp ? (
+            <TextInput
+              style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text }]}
+              placeholder="Your name"
+              placeholderTextColor={theme.textSubtle}
+              value={name}
+              onChangeText={setName}
+            />
+          ) : null}
           <TextInput
             style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text }]}
             placeholder="Email address"
@@ -154,7 +162,13 @@ export function LoginScreen({ theme, onToggleTheme }) {
               <Text style={styles.primaryBtnText}>{isSignUp ? 'Create Account' : 'Sign In with Email'}</Text>
             )}
           </Pressable>
-          <Pressable onPress={() => setIsSignUp((v) => !v)} style={{ alignItems: 'center', marginTop: 6 }}>
+          <Pressable
+            onPress={() => {
+              setError('');
+              setIsSignUp((v) => !v);
+            }}
+            style={{ alignItems: 'center', marginTop: 6 }}
+          >
             <Text style={{ fontSize: 12, fontWeight: '700', color: theme.primary }}>
               {isSignUp ? 'Already have an account? Sign In' : 'New here? Create an Account'}
             </Text>

@@ -7,6 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { api } from './src/services/api';
 import { auth, isFirebaseConfigured } from './src/services/firebase';
+import { clearSession, getSessionUser } from './src/services/session';
 import {
   checkSmsPermissionGranted,
   isNativeSmsSupported,
@@ -34,6 +35,7 @@ const BASE_TABS = [
 
 export default function App() {
   const [user, setUser] = useState(isFirebaseConfigured ? undefined : null);
+  const [sessionUser, setSessionUser] = useState(() => getSessionUser());
   const [themeMode, setThemeMode] = useState('light');
   const [tab, setTab] = useState('home');
   const [monthKey, setMonthKey] = useState(() => new Date().toISOString().slice(0, 7));
@@ -51,29 +53,37 @@ export default function App() {
   const theme = getTheme(themeMode);
   const toggleTheme = () => setThemeMode((m) => (m === 'light' ? 'dark' : 'light'));
 
+  const activeUser = user || sessionUser;
+
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
       setUser(null);
       return;
     }
     return onAuthStateChanged(auth, (u) => {
-      if (!u) syncedUidRef.current = '';
+      if (!u) {
+        syncedUidRef.current = '';
+      } else {
+        clearSession();
+        setSessionUser(null);
+      }
       setUser(u || null);
     });
   }, []);
 
   const loadBootstrap = useCallback(async (targetMonth = monthKey) => {
-    if (!auth?.currentUser) return;
+    if (!auth?.currentUser && !getSessionUser()) return;
     setLoading(true);
     setError('');
     try {
-      if (syncedUidRef.current !== auth.currentUser.uid) {
-        await api.syncSession({ platform: Platform.OS });
+      if (auth?.currentUser && syncedUidRef.current !== auth.currentUser.uid) {
         syncedUidRef.current = auth.currentUser.uid;
+        await api.syncSession({ platform: Platform.OS });
       }
       const res = await api.bootstrap(targetMonth);
       setData(res);
     } catch (err) {
+      syncedUidRef.current = '';
       setError(err.message || 'Could not sync with PostgreSQL backend');
     } finally {
       setLoading(false);
@@ -81,9 +91,9 @@ export default function App() {
   }, [monthKey]);
 
   useEffect(() => {
-    if (user) loadBootstrap(monthKey);
+    if (activeUser) loadBootstrap(monthKey);
     else setData(null);
-  }, [user, monthKey, loadBootstrap]);
+  }, [activeUser, monthKey, loadBootstrap]);
 
   const role = data?.user?.role || 'user';
   const isAdmin = role === 'admin';
@@ -205,10 +215,13 @@ export default function App() {
   }
 
   function handleSignOut() {
-    if (auth) signOut(auth);
+    clearSession();
+    setSessionUser(null);
+    syncedUidRef.current = '';
+    if (auth?.currentUser) signOut(auth);
   }
 
-  if (user === undefined) {
+  if (activeUser === undefined) {
     return (
       <SafeAreaProvider>
         <View style={[styles.center, { backgroundColor: theme.bg }]}>
@@ -222,8 +235,8 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
         <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
-        {!user ? (
-          <LoginScreen theme={theme} onToggleTheme={toggleTheme} />
+        {!activeUser ? (
+          <LoginScreen theme={theme} onToggleTheme={toggleTheme} onSessionLogin={(u) => setSessionUser(u)} />
         ) : !data && loading ? (
           <View style={[styles.center, { backgroundColor: theme.bg }]}>
             <ActivityIndicator size="large" color={theme.emerald} />
@@ -288,7 +301,7 @@ export default function App() {
                   theme={theme}
                   themeMode={themeMode}
                   onSetThemeMode={setThemeMode}
-                  user={user}
+                  user={activeUser}
                   dbUser={data.user}
                   settings={data.settings}
                   currencyPresets={data.currencyPresets}
@@ -301,7 +314,7 @@ export default function App() {
                 />
               )}
               {tab === 'admin' && isAdmin && (
-                <AdminScreen theme={theme} currentUid={user.uid} settings={data.settings} />
+                <AdminScreen theme={theme} currentUid={activeUser.uid} settings={data.settings} />
               )}
             </View>
 

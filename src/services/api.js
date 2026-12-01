@@ -1,10 +1,11 @@
 import { auth } from './firebase';
+import { getSessionToken } from './session';
 
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+export const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'https://expense-tracker-wu45.onrender.com').replace(/\/$/, '');
 
 async function request(path, options = {}) {
   const user = auth?.currentUser;
-  const token = user ? await user.getIdToken() : '';
+  const token = user ? await user.getIdToken() : getSessionToken();
 
   const res = await fetch(`${API_URL}${path}`, {
     ...options,
@@ -25,6 +26,10 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  registerEmail: (payload) =>
+    request('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
+  loginEmail: (payload) =>
+    request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
   syncSession: (meta = {}) =>
     request('/api/auth/session', { method: 'POST', body: JSON.stringify(meta) }),
   bootstrap: (month) => request(`/api/bootstrap?month=${encodeURIComponent(month)}`),
