@@ -23,8 +23,14 @@ export function HomeScreen({
 }) {
   const [filterMode, setFilterMode] = useState('All');
   const [expandedCat, setExpandedCat] = useState(null);
+  const [showEmptyCats, setShowEmptyCats] = useState(false);
   const { summary, settings, transactions } = data;
   const analytics = useMemo(() => buildRichAnalytics(data), [data]);
+
+  const activeTx = useMemo(() => transactions.filter((t) => !t.deleted), [transactions]);
+  const totalTxCount = activeTx.length;
+  const expenseTxCount = useMemo(() => activeTx.filter((t) => t.type === 'Expense').length, [activeTx]);
+  const investTxCount = useMemo(() => activeTx.filter((t) => t.type === 'Investment').length, [activeTx]);
 
   const statusMeta = (status) => {
     if (status === 'OVER_BUDGET') return { color: theme.rose, bg: theme.roseSoft, label: '✕ Over Budget' };
@@ -35,13 +41,17 @@ export function HomeScreen({
   };
 
   const filteredCategories = useMemo(() => {
-    if (filterMode === 'Expense') return summary.categories.filter((c) => c.type === 'Expense');
-    if (filterMode === 'Investment') return summary.categories.filter((c) => c.type === 'Investment');
-    if (filterMode === 'Alert') {
-      return summary.categories.filter((c) => c.status === 'OVER_BUDGET' || c.status === 'NEAR_LIMIT');
+    let list = summary.categories;
+    if (filterMode === 'Expense') list = list.filter((c) => c.type === 'Expense');
+    else if (filterMode === 'Investment') list = list.filter((c) => c.type === 'Investment');
+    else if (filterMode === 'Alert') {
+      list = list.filter((c) => c.status === 'OVER_BUDGET' || c.status === 'NEAR_LIMIT');
     }
-    return summary.categories;
-  }, [summary.categories, filterMode]);
+    if (!showEmptyCats && filterMode !== 'Alert') {
+      list = list.filter((c) => c.actual > 0 || c.budget > 0);
+    }
+    return list;
+  }, [summary.categories, filterMode, showEmptyCats]);
 
   const burnSeries = useMemo(() => {
     const budget = Math.max(0, analytics.totalExpenseBudget || summary.salary);
@@ -187,12 +197,12 @@ export function HomeScreen({
         </View>
       </View>
 
-      {/* Interactive StatCard Strip (exact paper-trade StatCard pattern) */}
+      {/* Interactive StatCard Strip (actual logged transaction counts) */}
       <View style={styles.statGrid}>
         {[
-          { key: 'All', label: 'ALL ITEMS', value: summary.categories.length, tone: 'neutral' },
-          { key: 'Expense', label: 'EXPENSES', value: summary.categories.filter((c) => c.type === 'Expense').length, tone: 'neutral' },
-          { key: 'Investment', label: 'INVESTING', value: summary.categories.filter((c) => c.type === 'Investment').length, tone: 'up' },
+          { key: 'All', label: 'ALL ENTRIES', value: totalTxCount, tone: 'neutral' },
+          { key: 'Expense', label: 'EXPENSES', value: expenseTxCount, tone: 'neutral' },
+          { key: 'Investment', label: 'INVESTING', value: investTxCount, tone: 'up' },
           { key: 'Alert', label: 'ALERTS', value: alertCount, tone: alertCount > 0 ? 'warn' : 'neutral' },
         ].map((st) => {
           const active = filterMode === st.key;
@@ -260,12 +270,32 @@ export function HomeScreen({
       {/* IPOCard-Style Category Cards */}
       <View style={styles.sectionHeader}>
         <Text style={[styles.sectionTitle, { color: theme.text }]}>
-          {filterMode === 'All' ? 'Categories & SIPs' : `${filterMode} Categories`}
+          {filterMode === 'All' ? 'Active Categories' : `${filterMode} Categories`}
         </Text>
-        <Pressable onPress={onOpenLedger}>
-          <Text style={{ fontSize: 12, fontWeight: '700', color: theme.primary }}>Full Ledger ›</Text>
-        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              setShowEmptyCats((v) => !v);
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.textMuted }}>
+              {showEmptyCats ? 'Hide empty' : `All ${summary.categories.length}`}
+            </Text>
+          </Pressable>
+          <Pressable onPress={onOpenLedger}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.primary }}>Full Ledger ›</Text>
+          </Pressable>
+        </View>
       </View>
+
+      {filteredCategories.length === 0 ? (
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border, alignItems: 'center', paddingVertical: 22 }]}>
+          <Text style={{ fontSize: 13, fontWeight: '700', color: theme.textMuted }}>
+            {filterMode === 'Alert' ? 'No budget alerts right now.' : 'No entries logged here yet — tap + to add.'}
+          </Text>
+        </View>
+      ) : null}
 
       {filteredCategories.map((c) => {
         const meta = statusMeta(c.status);
