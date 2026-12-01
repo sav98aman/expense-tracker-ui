@@ -37,9 +37,9 @@ fi
 
 if [ -n "$SDKMANAGER" ]; then
   yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
-  if [ ! -f "$ANDROID_HOME/ndk/$NDK_VER/source.properties" ] || [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
-    echo "Installing Android SDK 37 + NDK $NDK_VER (first-time setup, please wait)..."
-    "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;$NDK_VER"
+  if [ ! -f "$ANDROID_HOME/ndk/$NDK_VER/source.properties" ] || [ ! -d "$ANDROID_HOME/platform-tools" ]; then
+    echo "Installing platform-tools + NDK $NDK_VER (first-time setup, please wait)..."
+    "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platform-tools" "ndk;$NDK_VER"
   fi
 fi
 
