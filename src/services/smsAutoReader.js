@@ -141,3 +141,40 @@ export function subscribeToIncomingSms({ categories, existingIds, saveTx, onAfte
     FinleySms.stopListening();
   };
 }
+
+export async function consumeSharedSmsText() {
+  if (!isNativeSmsSupported() || typeof FinleySms.consumeSharedText !== 'function') return '';
+  try {
+    return (await FinleySms.consumeSharedText()) || '';
+  } catch {
+    return '';
+  }
+}
+
+export async function readClipboardText() {
+  if (isNativeSmsSupported() && typeof FinleySms.readClipboard === 'function') {
+    try {
+      return (await FinleySms.readClipboard()) || '';
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+export async function parseAndSaveSharedSms({ text, categories, existingIds, saveTx }) {
+  const clean = String(text || '').trim();
+  if (!clean) return { ignored: true, reason: 'Empty SMS text' };
+  const parsed = parseBankSmsClient(clean, categories, {
+    fallbackDate: toLocalIsoDate(Date.now()),
+    fallbackTime: formatTime12h(Date.now()),
+  });
+  if (parsed.ignored) return parsed;
+  const tx = parsed.transaction;
+  if (existingIds?.has(tx.id)) {
+    return { ignored: false, deduplicated: true, transaction: tx };
+  }
+  existingIds?.add(tx.id);
+  const res = await saveTx(tx);
+  return { ignored: false, deduplicated: Boolean(res?.deduplicated), transaction: res?.transaction || tx };
+}

@@ -1,12 +1,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { withAndroidManifest, withDangerousMod, withMainApplication } = require('expo/config-plugins');
+const { withAndroidManifest, withDangerousMod, withMainActivity, withMainApplication } = require('expo/config-plugins');
 
 function smsModuleSource(pkg) {
   return `package ${pkg}
 
 import android.Manifest
 import android.content.BroadcastReceiver
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -121,6 +122,40 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
     }
     receiver = null
   }
+
+  @ReactMethod
+  fun readClipboard(promise: Promise) {
+    try {
+      val cm = reactCtx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+      val clip = cm?.primaryClip
+      val text = if (clip != null && clip.itemCount > 0) {
+        clip.getItemAt(0).coerceToText(reactCtx)?.toString() ?: ""
+      } else {
+        ""
+      }
+      promise.resolve(text)
+    } catch (e: Exception) {
+      promise.reject("CLIPBOARD_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun consumeSharedText(promise: Promise) {
+    try {
+      val act = reactCtx.currentActivity
+      val intent = act?.intent
+      if (intent != null && intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+        val shared = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
+        intent.action = Intent.ACTION_MAIN
+        intent.removeExtra(Intent.EXTRA_TEXT)
+        promise.resolve(shared)
+      } else {
+        promise.resolve("")
+      }
+    } catch (e: Exception) {
+      promise.resolve("")
+    }
+  }
 }
 `;
 }
@@ -152,6 +187,22 @@ module.exports = function withAndroidSms(config) {
       const exists = manifest['uses-permission'].some((p) => p.$?.['android:name'] === perm);
       if (!exists) {
         manifest['uses-permission'].push({ $: { 'android:name': perm } });
+      }
+    }
+
+    const app = manifest.application?.[0];
+    const mainActivity = app?.activity?.find((a) => a.$?.['android:name'] === '.MainActivity');
+    if (mainActivity) {
+      mainActivity['intent-filter'] = mainActivity['intent-filter'] || [];
+      const hasSend = mainActivity['intent-filter'].some((f) =>
+        (f.action || []).some((a) => a.$?.['android:name'] === 'android.intent.action.SEND')
+      );
+      if (!hasSend) {
+        mainActivity['intent-filter'].push({
+          action: [{ $: { 'android:name': 'android.intent.action.SEND' } }],
+          category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
+          data: [{ $: { 'android:mimeType': 'text/plain' } }],
+        });
       }
     }
     return cfg;
@@ -189,6 +240,21 @@ module.exports = function withAndroidSms(config) {
       src = src.replace(
         'PackageList(this).packages.apply {',
         'PackageList(this).packages.apply {\n              add(FinleySmsPackage())'
+      );
+    }
+    cfg.modResults.contents = src;
+    return cfg;
+  });
+
+  config = withMainActivity(config, (cfg) => {
+    let src = cfg.modResults.contents;
+    if (!src.includes('import android.content.Intent')) {
+      src = src.replace(/^(package [^\n]+\n)/, `$1\nimport android.content.Intent\n`);
+    }
+    if (!src.includes('override fun onNewIntent(')) {
+      src = src.replace(
+        'override fun onCreate(savedInstanceState: Bundle?) {',
+        'override fun onNewIntent(intent: Intent) {\n    super.onNewIntent(intent)\n    setIntent(intent)\n  }\n\n  override fun onCreate(savedInstanceState: Bundle?) {'
       );
     }
     cfg.modResults.contents = src;

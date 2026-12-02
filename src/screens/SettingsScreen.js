@@ -24,6 +24,7 @@ export function SettingsScreen({
   smsStatusMsg,
   onEnableAutoSms,
   onScanSmsNow,
+  onReadClipboardSms,
   onOpenGuide,
 }) {
   const [salary, setSalary] = useState(String(settings.MonthlySalary || ''));
@@ -366,6 +367,14 @@ export function SettingsScreen({
         </Pressable>
         {isNativeSmsSupported() && !autoSmsEnabled ? (
           <>
+            <Pressable
+              style={[styles.saveBtn, { backgroundColor: theme.emeraldSoft, borderWidth: 1, borderColor: theme.emerald, marginTop: 8 }]}
+              onPress={onReadClipboardSms}
+            >
+              <Text style={[styles.saveBtnText, { color: theme.emerald, fontSize: 13 }]}>
+                Read Copied Bank SMS (No Permission Needed)
+              </Text>
+            </Pressable>
             <Pressable
               style={[styles.saveBtn, { backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border, marginTop: 8 }]}
               onPress={() => Linking.openSettings()}

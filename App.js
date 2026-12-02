@@ -10,7 +10,10 @@ import { auth, isFirebaseConfigured } from './src/services/firebase';
 import { clearSession, getSessionUser } from './src/services/session';
 import {
   checkSmsPermissionGranted,
+  consumeSharedSmsText,
   isNativeSmsSupported,
+  parseAndSaveSharedSms,
+  readClipboardText,
   requestSmsPermission,
   scanInboxAndAutoLog,
   subscribeToIncomingSms,
@@ -238,6 +241,77 @@ export default function App() {
     };
   }, [autoSmsEnabled, data?.categories, loadBootstrap, monthKey, runInboxScan]);
 
+  const checkSharedSms = useCallback(async () => {
+    if (!data || !isNativeSmsSupported()) return;
+    const sharedText = await consumeSharedSmsText();
+    if (!sharedText) return;
+    try {
+      const existingIds = seenSmsIdsRef.current;
+      for (const t of data.transactions) existingIds.add(t.id);
+      const res = await parseAndSaveSharedSms({
+        text: sharedText,
+        categories: data.categories,
+        existingIds,
+        saveTx: (tx) => api.addExpense(tx),
+      });
+      if (!res.ignored) {
+        await loadBootstrap(monthKey);
+        const msg = res.deduplicated
+          ? `Already logged: ${res.transaction.merchant} (${res.transaction.amount})`
+          : `Shared SMS logged: ${res.transaction.amount} • ${res.transaction.merchant}`;
+        setSmsToast(msg);
+        setSmsStatusMsg(msg);
+        setTimeout(() => setSmsToast(''), 5000);
+      } else {
+        setSmsToast(`Shared text ignored: ${res.reason}`);
+        setTimeout(() => setSmsToast(''), 4000);
+      }
+    } catch (err) {
+      setSmsStatusMsg(err?.message || 'Could not log shared SMS');
+    }
+  }, [data, loadBootstrap, monthKey]);
+
+  useEffect(() => {
+    if (!data || !isNativeSmsSupported()) return;
+    checkSharedSms();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') checkSharedSms();
+    });
+    return () => sub.remove();
+  }, [data, checkSharedSms]);
+
+  async function handleReadClipboardSms() {
+    if (!data) return;
+    const clip = await readClipboardText();
+    if (!clip) {
+      Alert.alert('Clipboard Empty', 'Copy any bank or UPI debit SMS first, then tap "Read Copied SMS".');
+      return;
+    }
+    try {
+      const existingIds = seenSmsIdsRef.current;
+      for (const t of data.transactions) existingIds.add(t.id);
+      const res = await parseAndSaveSharedSms({
+        text: clip,
+        categories: data.categories,
+        existingIds,
+        saveTx: (tx) => api.addExpense(tx),
+      });
+      if (res.ignored) {
+        Alert.alert('Not a Debit SMS', `${res.reason}\n\nCopied text:\n${clip.slice(0, 140)}`);
+        return;
+      }
+      await loadBootstrap(monthKey);
+      const msg = res.deduplicated
+        ? `Already logged: ${res.transaction.merchant} (${res.transaction.amount})`
+        : `Logged ${res.transaction.amount} • ${res.transaction.merchant} (${res.transaction.category})`;
+      setSmsToast(msg);
+      setSmsStatusMsg(msg);
+      setTimeout(() => setSmsToast(''), 5000);
+    } catch (err) {
+      Alert.alert('Save Failed', err?.message || 'Could not save copied SMS');
+    }
+  }
+
   async function handleEnableAutoSms() {
     const res = await requestSmsPermission();
     setSmsStatusMsg(res.reason);
@@ -245,10 +319,11 @@ export default function App() {
       if (res.blockedByAndroid) {
         Alert.alert(
           'Unlock Android SMS Permission',
-          'Android blocks SMS on APKs installed outside Google Play ("App was denied access").\n\nTo allow it:\n1. Tap "Open App Info" below\n2. Tap the 3 dots (⋮) at top-right -> "Allow restricted settings"\n3. Tap Permissions -> SMS -> Allow\n\nThen switch back to Finley.',
+          'Android blocks READ_SMS on APKs downloaded outside Google Play Store ("App was denied access").\n\nTwo easy options:\n• Tap "Open App Info" -> ⋮ (top-right) -> "Allow restricted settings" -> Permissions -> SMS -> Allow\n\nOR (works with ZERO permissions):\n• Copy any bank SMS & tap "Read Copied SMS", or Share any SMS directly to Finley!',
           [
-            { text: 'Not Now', style: 'cancel' },
+            { text: 'Read Copied SMS', onPress: handleReadClipboardSms },
             { text: 'Open App Info', onPress: () => Linking.openSettings() },
+            { text: 'Close', style: 'cancel' },
           ]
         );
       }
@@ -323,6 +398,7 @@ export default function App() {
                   autoSmsEnabled={autoSmsEnabled}
                   onEnableAutoSms={handleEnableAutoSms}
                   onScanSmsNow={handleScanSmsNow}
+                  onReadClipboardSms={handleReadClipboardSms}
                   onOpenGuide={() => setGuideOpen(true)}
                 />
               )}
@@ -347,6 +423,7 @@ export default function App() {
                   onSubmit={handleAdd}
                   onSaveCategory={handleSaveCategory}
                   onSavePaymentMethod={handleSavePaymentMethod}
+                  onReadClipboard={readClipboardText}
                 />
               )}
               {tab === 'insights' && (
@@ -377,6 +454,7 @@ export default function App() {
                   smsStatusMsg={smsStatusMsg}
                   onEnableAutoSms={handleEnableAutoSms}
                   onScanSmsNow={handleScanSmsNow}
+                  onReadClipboardSms={handleReadClipboardSms}
                   onOpenGuide={() => setGuideOpen(true)}
                 />
               )}

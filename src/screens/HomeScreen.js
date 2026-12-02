@@ -24,6 +24,7 @@ export function HomeScreen({
   autoSmsEnabled,
   onEnableAutoSms,
   onScanSmsNow,
+  onReadClipboardSms,
   onOpenGuide,
 }) {
   const [filterMode, setFilterMode] = useState('All');
@@ -188,10 +189,10 @@ export function HomeScreen({
             ) : (
               <View style={{ flexDirection: 'row', gap: 6 }}>
                 <Pressable
-                  onPress={onOpenGuide}
-                  style={{ paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border }}
+                  onPress={onReadClipboardSms}
+                  style={{ paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, backgroundColor: theme.emeraldSoft, borderWidth: 1, borderColor: theme.emerald }}
                 >
-                  <Text style={{ color: theme.text, fontSize: 12, fontWeight: '700' }}>Guide</Text>
+                  <Text style={{ color: theme.emerald, fontSize: 11, fontWeight: '800' }}>Clipboard</Text>
                 </Pressable>
                 <Pressable
                   onPress={onEnableAutoSms}
@@ -202,6 +203,11 @@ export function HomeScreen({
               </View>
             )}
           </View>
+          {!autoSmsEnabled ? (
+            <Text style={{ fontSize: 10, color: theme.textMuted, marginTop: 6 }}>
+              Blocked by Android? Share any bank SMS to Finley or copy it &amp; tap Clipboard!
+            </Text>
+          ) : null}
         </View>
       ) : null}
 

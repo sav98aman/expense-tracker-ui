@@ -18,6 +18,7 @@ export function AddScreen({
   onSubmit,
   onSaveCategory,
   onSavePaymentMethod,
+  onReadClipboard,
 }) {
   const [entryType, setEntryType] = useState('All');
   const [amountStr, setAmountStr] = useState('0');
@@ -499,6 +500,17 @@ export function AddScreen({
           <View style={[styles.modalCard, { backgroundColor: theme.surface, maxHeight: '85%' }]}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <Text style={[styles.modalTitle, { color: theme.text, marginBottom: 0 }]}>Auto-Read Bank / UPI SMS</Text>
+              {onReadClipboard ? (
+                <Pressable
+                  onPress={async () => {
+                    const clip = await onReadClipboard();
+                    if (clip) setSmsText((prev) => (prev ? `${prev}\n\n${clip}` : clip));
+                  }}
+                  style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99, backgroundColor: theme.emeraldSoft }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.emerald }}>Paste Clipboard</Text>
+                </Pressable>
+              ) : null}
             </View>
             <Text style={{ fontSize: 12, color: theme.textMuted, marginBottom: 8 }}>
               Paste one or more bank SMS alerts (separate multiple with a blank line). OTPs &amp; credits are skipped automatically.

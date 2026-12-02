@@ -24,11 +24,10 @@ export function UserGuideModal({ visible, onClose, theme, autoSmsEnabled, onEnab
       bg: theme.amberSoft,
       title: '2. If Android Shows "App Was Denied Access"',
       body:
-        'Android 13/14/15 blocks SMS access by default for APKs downloaded outside Google Play Store. To unlock in 15 seconds:\n'
-        + '1) Tap "Open App Info" below\n'
-        + '2) Tap ⋮ (top-right corner) -> "Allow restricted settings"\n'
-        + '3) Go to Permissions -> SMS -> Allow\n'
-        + '(On Xiaomi/Oppo/Vivo, also turn on "Service SMS". Or paste any bank SMS manually anytime in + -> Auto SMS.)',
+        'Android 13/14/15 restricts READ_SMS for APKs downloaded outside Play Store. Three ways to use it:\n'
+        + '• Option A (Zero permissions): Tap Share on any bank SMS -> pick Finley (auto-logs instantly!), OR copy an SMS & tap Clipboard on Home.\n'
+        + '• Option B (Unlock Settings): Open App Info -> tap ⋮ (top-right) -> "Allow restricted settings" -> Permissions -> SMS -> Allow.\n'
+        + '• Option C (USB / Play Store): Installing via Play Store or USB "adb install" unlocks automatic SMS with no warning.',
     },
     {
       icon: 'pricetags-outline',
