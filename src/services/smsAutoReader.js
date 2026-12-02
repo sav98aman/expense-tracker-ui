@@ -24,29 +24,55 @@ export async function requestSmsPermission() {
       granted: false,
       needsApk: true,
       reason:
-        'Expo Go blocks READ_SMS permission. Build the Android APK (npx eas-cli build -p android --profile preview) for automatic SMS capture, or use + -> Auto SMS.',
+        'Expo Go blocks READ_SMS permission. Build the Android APK (npm run apk) for automatic SMS capture, or use + -> Auto SMS.',
     };
   }
 
-  const res = await PermissionsAndroid.requestMultiple([
-    PermissionsAndroid.PERMISSIONS.READ_SMS,
-    PermissionsAndroid.PERMISSIONS.RECEIVE_SMS,
-  ]);
-  const readOk = res[PermissionsAndroid.PERMISSIONS.READ_SMS] === PermissionsAndroid.RESULTS.GRANTED;
-  const recvOk = res[PermissionsAndroid.PERMISSIONS.RECEIVE_SMS] === PermissionsAndroid.RESULTS.GRANTED;
+  try {
+    const alreadyRead = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_SMS);
+    if (alreadyRead) {
+      const recvRes = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS).catch(() => 'denied');
+      return {
+        granted: true,
+        liveSupported: recvRes === PermissionsAndroid.RESULTS.GRANTED,
+        reason: 'SMS permission granted — auto-logging active',
+      };
+    }
 
-  return {
-    granted: readOk,
-    liveSupported: recvOk,
-    reason: readOk
-      ? 'SMS permission granted — auto-logging active'
-      : 'SMS blocked by Android. Tap "Open App Info" below -> top-right ⋮ -> Allow restricted settings -> Permissions -> SMS -> Allow.',
-  };
+    const res = await PermissionsAndroid.requestMultiple([
+      PermissionsAndroid.PERMISSIONS.READ_SMS,
+      PermissionsAndroid.PERMISSIONS.RECEIVE_SMS,
+    ]);
+    const readStatus = res[PermissionsAndroid.PERMISSIONS.READ_SMS];
+    const recvStatus = res[PermissionsAndroid.PERMISSIONS.RECEIVE_SMS];
+    const readOk = readStatus === PermissionsAndroid.RESULTS.GRANTED;
+    const recvOk = recvStatus === PermissionsAndroid.RESULTS.GRANTED;
+
+    return {
+      granted: readOk,
+      blockedByAndroid: !readOk,
+      neverAskAgain: readStatus === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN,
+      liveSupported: recvOk,
+      reason: readOk
+        ? 'SMS permission granted — auto-logging active'
+        : 'Android showed "App was denied access" (Restricted Settings). Tap "Open Android App Info" -> tap ⋮ (top-right) -> "Allow restricted settings" -> enter PIN -> Permissions -> SMS -> Allow.',
+    };
+  } catch (err) {
+    return {
+      granted: false,
+      blockedByAndroid: true,
+      reason: err?.message || 'Android denied SMS access. Open App Info -> ⋮ -> Allow restricted settings -> Permissions -> SMS -> Allow.',
+    };
+  }
 }
 
 export async function checkSmsPermissionGranted() {
   if (!isNativeSmsSupported()) return false;
-  return PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_SMS);
+  try {
+    return await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_SMS);
+  } catch {
+    return false;
+  }
 }
 
 export async function scanInboxAndAutoLog({ categories, existingIds, saveTx, onFinishBatch, daysBack = 7 }) {
@@ -54,25 +80,33 @@ export async function scanInboxAndAutoLog({ categories, existingIds, saveTx, onF
   const hasPerm = await checkSmsPermissionGranted();
   if (!hasPerm) return { added: 0, scanned: 0 };
 
-  const sinceMs = Date.now() - daysBack * 24 * 60 * 60 * 1000;
-  const messages = await FinleySms.readInbox(sinceMs, 100);
-  let added = 0;
+  try {
+    const sinceMs = Date.now() - daysBack * 24 * 60 * 60 * 1000;
+    const messages = await FinleySms.readInbox(sinceMs, 100);
+    let added = 0;
 
-  for (const sms of messages || []) {
-    const parsed = parseBankSmsClient(sms.body, categories);
-    if (parsed.ignored) continue;
-    const tx = {
-      ...parsed.transaction,
-      date: sms.dateMs ? toLocalIsoDate(sms.dateMs) : parsed.transaction.date,
+    for (const sms of messages || []) {
+      const parsed = parseBankSmsClient(sms.body, categories);
+      if (parsed.ignored) continue;
+      const tx = {
+        ...parsed.transaction,
+        date: sms.dateMs ? toLocalIsoDate(sms.dateMs) : parsed.transaction.date,
+      };
+      if (existingIds.has(tx.id)) continue;
+      existingIds.add(tx.id);
+      const res = await saveTx(tx);
+      if (!res?.deduplicated) added += 1;
+    }
+
+    if (added > 0 && onFinishBatch) await onFinishBatch();
+    return { added, scanned: (messages || []).length };
+  } catch (err) {
+    return {
+      added: 0,
+      scanned: 0,
+      error: err?.message || 'Android denied SMS read access.',
     };
-    if (existingIds.has(tx.id)) continue;
-    existingIds.add(tx.id);
-    const res = await saveTx(tx);
-    if (!res?.deduplicated) added += 1;
   }
-
-  if (added > 0 && onFinishBatch) await onFinishBatch();
-  return { added, scanned: (messages || []).length };
 }
 
 export function subscribeToIncomingSms({ categories, existingIds, saveTx, onAfterAdd, onStatus }) {

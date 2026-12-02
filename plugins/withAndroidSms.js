@@ -63,6 +63,8 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
         }
       }
       promise.resolve(result)
+    } catch (se: SecurityException) {
+      promise.reject("SECURITY_DENIED", "Android denied SMS access. Allow restricted settings -> Permissions -> SMS in App Info.", se)
     } catch (e: Exception) {
       promise.reject("SMS_READ_ERROR", e.message, e)
     }
@@ -98,12 +100,16 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
 
     val filter = IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
     val broadcastPerm = Manifest.permission.BROADCAST_SMS
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      reactCtx.registerReceiver(br, filter, broadcastPerm, null, Context.RECEIVER_EXPORTED)
-    } else {
-      reactCtx.registerReceiver(br, filter, broadcastPerm, null)
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        reactCtx.registerReceiver(br, filter, broadcastPerm, null, Context.RECEIVER_EXPORTED)
+      } else {
+        reactCtx.registerReceiver(br, filter, broadcastPerm, null)
+      }
+      receiver = br
+    } catch (_: Exception) {
+      receiver = null
     }
-    receiver = br
   }
 
   @ReactMethod
@@ -159,6 +165,15 @@ module.exports = function withAndroidSms(config) {
       fs.mkdirSync(javaDir, { recursive: true });
       fs.writeFileSync(path.join(javaDir, 'FinleySmsModule.kt'), smsModuleSource(pkg));
       fs.writeFileSync(path.join(javaDir, 'FinleySmsPackage.kt'), smsPackageSource(pkg));
+
+      const proguardPath = path.join(cfg.modRequest.platformProjectRoot, 'app', 'proguard-rules.pro');
+      if (fs.existsSync(proguardPath)) {
+        const currentRules = fs.readFileSync(proguardPath, 'utf8');
+        const keepBlock = `\n# FinleySms native bridge\n-keep class ${pkg}.FinleySmsModule { *; }\n-keep class ${pkg}.FinleySmsPackage { *; }\n`;
+        if (!currentRules.includes(`${pkg}.FinleySmsModule`)) {
+          fs.writeFileSync(proguardPath, `${currentRules}${keepBlock}`);
+        }
+      }
       return cfg;
     },
   ]);

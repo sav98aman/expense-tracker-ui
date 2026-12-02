@@ -13,8 +13,12 @@ export function SettingsScreen({
   user,
   dbUser,
   settings,
+  categories = [],
+  paymentMethods = [],
   currencyPresets,
   onSaveSettings,
+  onSaveCategory,
+  onSavePaymentMethod,
   onSignOut,
   autoSmsEnabled,
   smsStatusMsg,
@@ -25,6 +29,12 @@ export function SettingsScreen({
   const [warnThreshold, setWarnThreshold] = useState(String(settings.WarnThreshold || '0.8'));
   const [selectedCurrency, setSelectedCurrency] = useState(settings.Currency || 'INR');
   const [status, setStatus] = useState('');
+  const [newPm, setNewPm] = useState('');
+  const [selectedCatId, setSelectedCatId] = useState(categories[0]?.id || '');
+  const [newSub, setNewSub] = useState('');
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatType, setNewCatType] = useState('Expense');
+  const [metaMsg, setMetaMsg] = useState('');
   const role = dbUser?.role || 'user';
   const isAdmin = role === 'admin';
 
@@ -183,6 +193,150 @@ export function SettingsScreen({
         </Pressable>
       </View>
 
+      {/* User-Specific Categories, Sub-Categories & Payment Types */}
+      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border, marginTop: 14 }, theme.shadow]}>
+        <Text style={[styles.cardHeader, { color: theme.text }]}>Custom Categories, Sub-Categories &amp; Payment Types</Text>
+        <Text style={{ fontSize: 12, color: theme.textMuted, marginBottom: 8 }}>
+          Saved specifically to your account in PostgreSQL.
+        </Text>
+
+        <Text style={[styles.label, { color: theme.textMuted }]}>Your Payment Types</Text>
+        <View style={styles.chipRow}>
+          {paymentMethods.map((pm) => (
+            <View key={pm.id} style={[styles.chip, { backgroundColor: theme.indigoSoft, borderColor: theme.indigo, flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
+              <Text style={[styles.chipText, { color: theme.indigo }]}>{pm.name}</Text>
+              {paymentMethods.length > 1 ? (
+                <Pressable
+                  onPress={async () => {
+                    await onSavePaymentMethod?.({ ...pm, active: false });
+                    setMetaMsg(`Removed "${pm.name}"`);
+                  }}
+                >
+                  <Ionicons name="close-circle" size={14} color={theme.indigo} />
+                </Pressable>
+              ) : null}
+            </View>
+          ))}
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+          <TextInput
+            style={[styles.input, { flex: 1, backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+            placeholder="Add payment type (e.g. HDFC Card)"
+            placeholderTextColor={theme.textSubtle}
+            value={newPm}
+            onChangeText={setNewPm}
+          />
+          <Pressable
+            style={[styles.chip, { backgroundColor: theme.indigo, borderColor: theme.indigo, justifyContent: 'center', paddingHorizontal: 14 }]}
+            onPress={async () => {
+              const name = newPm.trim();
+              if (!name) return;
+              await onSavePaymentMethod?.({ name });
+              setNewPm('');
+              setMetaMsg(`Added payment type "${name}"`);
+            }}
+          >
+            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>+ Add</Text>
+          </Pressable>
+        </View>
+
+        <Text style={[styles.label, { color: theme.textMuted, marginTop: 14 }]}>Your Categories &amp; Sub-Categories</Text>
+        <View style={styles.chipRow}>
+          {categories.map((c) => {
+            const active = (selectedCatId || categories[0]?.id) === c.id;
+            return (
+              <Pressable
+                key={c.id}
+                onPress={() => setSelectedCatId(c.id)}
+                style={[styles.chip, { backgroundColor: active ? theme.primary : theme.surfaceAlt, borderColor: active ? theme.primary : theme.border }]}
+              >
+                <Text style={[styles.chipText, { color: active ? '#fff' : theme.text }]}>{c.category}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {(() => {
+          const activeCat = categories.find((c) => c.id === selectedCatId) || categories[0];
+          if (!activeCat) return null;
+          const subs = activeCat.subcategories || [];
+          return (
+            <View style={{ marginTop: 6, padding: 10, borderRadius: 12, backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text, marginBottom: 6 }}>
+                Sub-categories for {activeCat.category} ({activeCat.type})
+              </Text>
+              <View style={styles.chipRow}>
+                {subs.map((sc) => (
+                  <View key={sc} style={[styles.chip, { backgroundColor: theme.surface, borderColor: theme.border, flexDirection: 'row', alignItems: 'center', gap: 5 }]}>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: theme.text }}>{sc}</Text>
+                    <Pressable
+                      onPress={async () => {
+                        await onSaveCategory?.({ ...activeCat, subcategories: subs.filter((x) => x !== sc) });
+                        setMetaMsg(`Removed sub-category "${sc}"`);
+                      }}
+                    >
+                      <Ionicons name="close" size={13} color={theme.textMuted} />
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                <TextInput
+                  style={[styles.input, { flex: 1, backgroundColor: theme.surface, borderColor: theme.border, color: theme.text, padding: 9 }]}
+                  placeholder={`New sub-category for ${activeCat.category}`}
+                  placeholderTextColor={theme.textSubtle}
+                  value={newSub}
+                  onChangeText={setNewSub}
+                />
+                <Pressable
+                  style={[styles.chip, { backgroundColor: theme.emerald, borderColor: theme.emerald, justifyContent: 'center' }]}
+                  onPress={async () => {
+                    const clean = newSub.trim();
+                    if (!clean) return;
+                    await onSaveCategory?.({ ...activeCat, subcategories: [...subs, clean] });
+                    setNewSub('');
+                    setMetaMsg(`Added "${clean}" under ${activeCat.category}`);
+                  }}
+                >
+                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>+ Sub</Text>
+                </Pressable>
+              </View>
+            </View>
+          );
+        })()}
+
+        <Text style={[styles.label, { color: theme.textMuted, marginTop: 14 }]}>Create Custom Category</Text>
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <TextInput
+            style={[styles.input, { flex: 1, backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+            placeholder="Category name (e.g. Pets)"
+            placeholderTextColor={theme.textSubtle}
+            value={newCatName}
+            onChangeText={setNewCatName}
+          />
+          <Pressable
+            onPress={() => setNewCatType((t) => (t === 'Expense' ? 'Investment' : 'Expense'))}
+            style={[styles.chip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+          >
+            <Text style={[styles.chipText, { color: theme.text }]}>{newCatType}</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.chip, { backgroundColor: theme.primary, borderColor: theme.primary }]}
+            onPress={async () => {
+              const name = newCatName.trim();
+              if (!name) return;
+              const created = await onSaveCategory?.({ category: name, type: newCatType, subcategories: [] });
+              if (created?.id) setSelectedCatId(created.id);
+              setNewCatName('');
+              setMetaMsg(`Created category "${name}"`);
+            }}
+          >
+            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>Create</Text>
+          </Pressable>
+        </View>
+        {metaMsg ? <Text style={[styles.status, { color: theme.emerald }]}>{metaMsg}</Text> : null}
+      </View>
+
       {/* Auto-Read SMS with Permission */}
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border, marginTop: 14 }, theme.shadow]}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -197,7 +351,9 @@ export function SettingsScreen({
           When you allow SMS permission, Finley reads debit/UPI/SIP texts directly on your phone (no bank key needed) and creates Expense or Investment entries automatically.
         </Text>
         {smsStatusMsg ? (
-          <Text style={{ fontSize: 12, fontWeight: '700', color: theme.primary, marginTop: 8 }}>{smsStatusMsg}</Text>
+          <Text style={{ fontSize: 12, fontWeight: '700', color: autoSmsEnabled ? theme.emerald : theme.rose, marginTop: 8, lineHeight: 17 }}>
+            {smsStatusMsg}
+          </Text>
         ) : null}
         <Pressable
           style={[styles.saveBtn, { backgroundColor: autoSmsEnabled ? theme.indigoSoft : theme.primary, marginTop: 12 }]}
@@ -208,14 +364,28 @@ export function SettingsScreen({
           </Text>
         </Pressable>
         {isNativeSmsSupported() && !autoSmsEnabled ? (
-          <Pressable
-            style={[styles.saveBtn, { backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border, marginTop: 8 }]}
-            onPress={() => Linking.openSettings()}
-          >
-            <Text style={[styles.saveBtnText, { color: theme.text, fontSize: 13 }]}>
-              Open Android App Info (Allow Restricted Settings)
-            </Text>
-          </Pressable>
+          <>
+            <Pressable
+              style={[styles.saveBtn, { backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border, marginTop: 8 }]}
+              onPress={() => Linking.openSettings()}
+            >
+              <Text style={[styles.saveBtnText, { color: theme.text, fontSize: 13 }]}>
+                Open Android App Info (Allow Restricted Settings)
+              </Text>
+            </Pressable>
+            <View style={{ marginTop: 10, padding: 10, borderRadius: 12, backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border }}>
+              <Text style={{ fontSize: 11, fontWeight: '800', color: theme.text, marginBottom: 4 }}>
+                Seeing &quot;App was denied access&quot; on Android?
+              </Text>
+              <Text style={{ fontSize: 11, color: theme.textMuted, lineHeight: 16 }}>
+                Android 13+ locks SMS for APKs installed outside Play Store:{'\n'}
+                1. Tap &quot;Open Android App Info&quot; above{'\n'}
+                2. Tap ⋮ (top-right corner) -&gt; &quot;Allow restricted settings&quot;{'\n'}
+                3. Tap Permissions -&gt; SMS -&gt; Allow, then come back here.{'\n'}
+                (On Xiaomi/Oppo/Vivo, also turn on &quot;Service SMS&quot;.)
+              </Text>
+            </View>
+          </>
         ) : null}
       </View>
 

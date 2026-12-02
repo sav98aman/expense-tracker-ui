@@ -5,7 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { formatMoney } from '../utils/format';
 
-export function ExpensesScreen({ theme, transactions, categories, settings, stealth, onUpdate, onDelete }) {
+export function ExpensesScreen({ theme, transactions, categories, paymentMethods = [], settings, stealth, onUpdate, onDelete }) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
   const [catFilter, setCatFilter] = useState('All');
@@ -13,6 +13,8 @@ export function ExpensesScreen({ theme, transactions, categories, settings, stea
   const [editAmount, setEditAmount] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editCat, setEditCat] = useState('');
+  const [editSubCat, setEditSubCat] = useState('');
+  const [editMode, setEditMode] = useState('');
 
   const catCounts = useMemo(() => {
     const map = new Map();
@@ -35,6 +37,7 @@ export function ExpensesScreen({ theme, transactions, categories, settings, stea
         (t) =>
           !q ||
           t.category.toLowerCase().includes(q) ||
+          (t.subCategory || '').toLowerCase().includes(q) ||
           (t.description || '').toLowerCase().includes(q) ||
           (t.paymentMode || '').toLowerCase().includes(q)
       )
@@ -68,6 +71,8 @@ export function ExpensesScreen({ theme, transactions, categories, settings, stea
     setEditAmount(String(tx.myShareAmount ?? tx.amount));
     setEditDesc(tx.description || '');
     setEditCat(tx.category);
+    setEditSubCat(tx.subCategory || '');
+    setEditMode(tx.paymentMode || 'UPI');
   }
 
   async function saveEdit() {
@@ -78,6 +83,8 @@ export function ExpensesScreen({ theme, transactions, categories, settings, stea
       myShareAmount: Number(editAmount),
       description: editDesc,
       category: editCat,
+      subCategory: editSubCat,
+      paymentMode: editMode,
       expectedUpdatedAt: editing.updatedAt,
     });
     setEditing(null);
@@ -257,6 +264,7 @@ export function ExpensesScreen({ theme, transactions, categories, settings, stea
                           ) : null}
                         </View>
                         <Text style={[styles.rowSub, { color: theme.textMuted }]} numberOfLines={1}>
+                          {tx.subCategory ? `${tx.subCategory} • ` : ''}
                           {tx.paymentMode}
                           {tx.description ? ` • ${tx.description}` : ''}
                         </Text>
@@ -297,7 +305,10 @@ export function ExpensesScreen({ theme, transactions, categories, settings, stea
               {categories.map((c) => (
                 <Pressable
                   key={c.id}
-                  onPress={() => setEditCat(c.category)}
+                  onPress={() => {
+                    setEditCat(c.category);
+                    setEditSubCat('');
+                  }}
                   style={[
                     styles.miniChip,
                     { backgroundColor: editCat === c.category ? theme.primary : theme.surfaceAlt },
@@ -305,6 +316,44 @@ export function ExpensesScreen({ theme, transactions, categories, settings, stea
                 >
                   <Text style={[styles.miniChipText, { color: editCat === c.category ? '#fff' : theme.text }]}>
                     {c.category}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            {(categories.find((c) => c.category === editCat)?.subcategories || []).length > 0 ? (
+              <>
+                <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Sub-Category</Text>
+                <View style={styles.modalChips}>
+                  {(categories.find((c) => c.category === editCat)?.subcategories || []).map((sc) => (
+                    <Pressable
+                      key={sc}
+                      onPress={() => setEditSubCat((prev) => (prev === sc ? '' : sc))}
+                      style={[
+                        styles.miniChip,
+                        { backgroundColor: editSubCat === sc ? theme.emerald : theme.surfaceAlt },
+                      ]}
+                    >
+                      <Text style={[styles.miniChipText, { color: editSubCat === sc ? '#fff' : theme.text }]}>
+                        {sc}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            ) : null}
+            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Payment Type</Text>
+            <View style={styles.modalChips}>
+              {(paymentMethods.length ? paymentMethods.map((p) => p.name) : ['UPI', 'Card', 'Cash', 'NetBanking']).map((pm) => (
+                <Pressable
+                  key={pm}
+                  onPress={() => setEditMode(pm)}
+                  style={[
+                    styles.miniChip,
+                    { backgroundColor: editMode === pm ? theme.indigo : theme.surfaceAlt },
+                  ]}
+                >
+                  <Text style={[styles.miniChipText, { color: editMode === pm ? '#fff' : theme.text }]}>
+                    {pm}
                   </Text>
                 </Pressable>
               ))}

@@ -6,7 +6,8 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "apk": "bash ./build-apk.sh"
+    "apk": "bash ./build-apk.sh",
+    "aab": "bash ./build-apk.sh"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",

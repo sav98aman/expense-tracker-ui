@@ -15,6 +15,9 @@
       }
     },
     "production": {
+      "android": {
+        "buildType": "app-bundle"
+      },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://expense-tracker-wu45.onrender.com",
         "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyBpkwgu6einoJP71i7uoTO3sFxd2GvloMo",

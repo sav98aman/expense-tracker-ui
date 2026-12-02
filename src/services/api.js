@@ -44,6 +44,8 @@ export const api = {
     request('/api/settings', { method: 'PATCH', body: JSON.stringify(patch) }),
   saveCategory: (cat) =>
     request('/api/categories', { method: 'POST', body: JSON.stringify(cat) }),
+  savePaymentMethod: (pm) =>
+    request('/api/payment-methods', { method: 'POST', body: JSON.stringify(pm) }),
   parseSms: (messages, autoSave = true) =>
     request('/api/sms/parse', { method: 'POST', body: JSON.stringify({ messages, autoSave }) }),
 

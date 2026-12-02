@@ -7,14 +7,23 @@ import { generateUuid, todayIsoDate } from '../utils/format';
 import { parseQuickEntry } from '../utils/nlParser';
 import { parseBankSmsClient } from '../utils/smsParser';
 
-const MODES = ['UPI', 'Card', 'Cash', 'NetBanking'];
+const FALLBACK_MODES = ['UPI', 'Card', 'Cash', 'NetBanking'];
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'BACK'];
 
-export function AddScreen({ theme, categories, settings, onSubmit }) {
+export function AddScreen({
+  theme,
+  categories,
+  paymentMethods = [],
+  settings,
+  onSubmit,
+  onSaveCategory,
+  onSavePaymentMethod,
+}) {
   const [entryType, setEntryType] = useState('All');
   const [amountStr, setAmountStr] = useState('0');
   const [category, setCategory] = useState(categories[0]?.category || 'Food & Dining');
-  const [paymentMode, setPaymentMode] = useState('UPI');
+  const [subCategory, setSubCategory] = useState('');
+  const [paymentMode, setPaymentMode] = useState(paymentMethods[0]?.name || 'UPI');
   const [moodTag, setMoodTag] = useState('None');
   const [description, setDescription] = useState('');
   const [myShare, setMyShare] = useState('');
@@ -26,6 +35,14 @@ export function AddScreen({ theme, categories, settings, onSubmit }) {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
 
+  // Custom Category / Sub-category / Payment Type modal state
+  const [customModal, setCustomModal] = useState(''); // 'category' | 'subcategory' | 'payment' | ''
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatType, setNewCatType] = useState('Expense');
+  const [newCatSubs, setNewCatSubs] = useState('');
+  const [newSubName, setNewSubName] = useState('');
+  const [newPmName, setNewPmName] = useState('');
+
   const currencySymbol =
     settings?.Currency === 'USD' ? '$' : settings?.Currency === 'EUR' ? '€' : settings?.Currency === 'GBP' ? '£' : '₹';
 
@@ -33,6 +50,21 @@ export function AddScreen({ theme, categories, settings, onSubmit }) {
     () => (entryType === 'All' ? categories : categories.filter((c) => c.type === entryType)),
     [categories, entryType]
   );
+
+  const selectedCatObj = useMemo(
+    () => categories.find((c) => c.category === category) || visibleCategories[0] || null,
+    [categories, visibleCategories, category]
+  );
+
+  const subCategories = useMemo(
+    () => (Array.isArray(selectedCatObj?.subcategories) ? selectedCatObj.subcategories : []),
+    [selectedCatObj]
+  );
+
+  const modeList = useMemo(() => {
+    const names = (paymentMethods || []).filter((p) => p.active !== false).map((p) => p.name);
+    return names.length ? names : FALLBACK_MODES;
+  }, [paymentMethods]);
 
   function onKeyPress(key) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -68,13 +100,15 @@ export function AddScreen({ theme, categories, settings, onSubmit }) {
         id: generateUuid(),
         date,
         category,
+        subCategory,
         amount: num,
         myShareAmount: myShare ? Number(myShare) : num,
         paymentMode,
         moodTag,
-        description,
+        description: description.trim(),
       });
       setAmountStr('0');
+      setSubCategory('');
       setDescription('');
       setMyShare('');
       setQuickText('');
@@ -83,6 +117,68 @@ export function AddScreen({ theme, categories, settings, onSubmit }) {
       setTimeout(() => setToast(''), 2500);
     } catch (err) {
       setToast(err.message || 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCreateCategory() {
+    const clean = newCatName.trim();
+    if (!clean || !onSaveCategory) return;
+    setSaving(true);
+    try {
+      const subs = newCatSubs
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const saved = await onSaveCategory({
+        category: clean,
+        type: newCatType,
+        subcategories: subs,
+      });
+      setCategory(saved.category);
+      setSubCategory(subs[0] || '');
+      setNewCatName('');
+      setNewCatSubs('');
+      setCustomModal('');
+    } catch (err) {
+      setToast(err.message || 'Could not create category');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCreateSubCategory() {
+    const clean = newSubName.trim();
+    if (!clean || !selectedCatObj || !onSaveCategory) return;
+    setSaving(true);
+    try {
+      const updatedSubs = Array.from(new Set([...(selectedCatObj.subcategories || []), clean]));
+      await onSaveCategory({
+        ...selectedCatObj,
+        subcategories: updatedSubs,
+      });
+      setSubCategory(clean);
+      setNewSubName('');
+      setCustomModal('');
+    } catch (err) {
+      setToast(err.message || 'Could not add sub-category');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCreatePaymentMethod() {
+    const clean = newPmName.trim();
+    if (!clean || !onSavePaymentMethod) return;
+    setSaving(true);
+    try {
+      const saved = await onSavePaymentMethod({ name: clean });
+      setPaymentMode(saved.name);
+      setNewPmName('');
+      setCustomModal('');
+    } catch (err) {
+      setToast(err.message || 'Could not add payment type');
     } finally {
       setSaving(false);
     }
@@ -154,9 +250,10 @@ export function AddScreen({ theme, categories, settings, onSubmit }) {
       </View>
 
       {/* Big Hero Amount Display */}
-      <View style={styles.amountHero}>
+      <View style={[styles.amountHero, { paddingVertical: 10 }]}>
         <Text style={[styles.amountLabel, { color: theme.textMuted }]}>
-          {category} • {paymentMode}
+          {category}
+          {subCategory ? ` › ${subCategory}` : ''} • {paymentMode}
           {moodTag !== 'None' ? ` • ${moodTag}` : ''}
         </Text>
         <View style={styles.amountRow}>
@@ -177,7 +274,7 @@ export function AddScreen({ theme, categories, settings, onSubmit }) {
         ) : null}
       </View>
 
-      {/* Horizontal Category Carousel */}
+      {/* Horizontal Category Carousel + Add Custom Category */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catScroll}>
         {visibleCategories.map((c) => {
           const active = c.category === category;
@@ -187,6 +284,7 @@ export function AddScreen({ theme, categories, settings, onSubmit }) {
               onPress={() => {
                 Haptics.selectionAsync().catch(() => {});
                 setCategory(c.category);
+                setSubCategory('');
               }}
               style={[
                 styles.catPill,
@@ -196,18 +294,56 @@ export function AddScreen({ theme, categories, settings, onSubmit }) {
                 },
               ]}
             >
-              <CategoryBadge name={c.category} size={26} iconSize={13} />
+              <CategoryBadge name={c.category} size={24} iconSize={12} />
               <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.text }}>
                 {c.category}
               </Text>
             </Pressable>
           );
         })}
+        <Pressable
+          onPress={() => setCustomModal('category')}
+          style={[styles.catPill, { backgroundColor: theme.emeraldSoft, borderColor: theme.emerald }]}
+        >
+          <Ionicons name="add-circle-outline" size={16} color={theme.emerald} />
+          <Text style={{ fontSize: 12, fontWeight: '800', color: theme.emerald }}>New Category</Text>
+        </Pressable>
       </ScrollView>
 
-      {/* Payment Mode + Mood Row */}
+      {/* Sub-Categories for selected Category */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.subScroll}>
+        {subCategories.map((sc) => {
+          const active = subCategory === sc;
+          return (
+            <Pressable
+              key={sc}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                setSubCategory((prev) => (prev === sc ? '' : sc));
+              }}
+              style={[
+                styles.miniChip,
+                {
+                  backgroundColor: active ? theme.emerald : theme.surfaceAlt,
+                  borderColor: active ? theme.emerald : theme.border,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#fff' : theme.textMuted }}>{sc}</Text>
+            </Pressable>
+          );
+        })}
+        <Pressable
+          onPress={() => setCustomModal('subcategory')}
+          style={[styles.miniChip, { backgroundColor: theme.surface, borderColor: theme.primary, borderStyle: 'dashed' }]}
+        >
+          <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primary }}>+ Sub-category</Text>
+        </Pressable>
+      </ScrollView>
+
+      {/* Custom Payment Type + Mood Row */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.metaScroll}>
-        {MODES.map((m) => {
+        {modeList.map((m) => {
           const active = paymentMode === m;
           return (
             <Pressable
@@ -228,6 +364,12 @@ export function AddScreen({ theme, categories, settings, onSubmit }) {
             </Pressable>
           );
         })}
+        <Pressable
+          onPress={() => setCustomModal('payment')}
+          style={[styles.miniChip, { backgroundColor: theme.indigoSoft, borderColor: theme.indigo }]}
+        >
+          <Text style={{ fontSize: 11, fontWeight: '800', color: theme.indigo }}>+ Payment</Text>
+        </Pressable>
         {['Essential', 'Joy', 'Regret'].map((mood) => {
           const active = moodTag === mood;
           const color = mood === 'Regret' ? theme.rose : mood === 'Joy' ? theme.emerald : theme.indigo;
@@ -251,6 +393,18 @@ export function AddScreen({ theme, categories, settings, onSubmit }) {
           );
         })}
       </ScrollView>
+
+      {/* Direct Payment Description Field */}
+      <TextInput
+        style={[
+          styles.descInput,
+          { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
+        ]}
+        placeholder="Description (e.g. Dinner with team, Amazon order...)"
+        placeholderTextColor={theme.textSubtle}
+        value={description}
+        onChangeText={setDescription}
+      />
 
       {/* Tactile Numeric Keypad */}
       <View style={styles.keypadGrid}>
@@ -389,30 +543,130 @@ export function AddScreen({ theme, categories, settings, onSubmit }) {
           </View>
         </View>
       </Modal>
+
+      {/* Custom Category / Sub-Category / Payment Type Modal */}
+      <Modal visible={Boolean(customModal)} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { backgroundColor: theme.surface }]}>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>
+              {customModal === 'category'
+                ? 'New Custom Category'
+                : customModal === 'subcategory'
+                  ? `Add Sub-Category (${category})`
+                  : 'New Payment Type'}
+            </Text>
+
+            {customModal === 'category' ? (
+              <>
+                <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Category Name</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+                  placeholder="e.g. Pets, Education, Freelance"
+                  placeholderTextColor={theme.textSubtle}
+                  value={newCatName}
+                  onChangeText={setNewCatName}
+                />
+                <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Type</Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {['Expense', 'Investment'].map((tp) => {
+                    const active = newCatType === tp;
+                    return (
+                      <Pressable
+                        key={tp}
+                        onPress={() => setNewCatType(tp)}
+                        style={[
+                          styles.miniChip,
+                          { backgroundColor: active ? theme.primary : theme.surfaceAlt, borderColor: active ? theme.primary : theme.border },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.textMuted }}>{tp}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Sub-categories (optional, comma separated)</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+                  placeholder="e.g. Vet, Grooming, Food"
+                  placeholderTextColor={theme.textSubtle}
+                  value={newCatSubs}
+                  onChangeText={setNewCatSubs}
+                />
+              </>
+            ) : customModal === 'subcategory' ? (
+              <>
+                <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Sub-category Name</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+                  placeholder="e.g. Tea, Fine Dining, Parking"
+                  placeholderTextColor={theme.textSubtle}
+                  value={newSubName}
+                  onChangeText={setNewSubName}
+                />
+              </>
+            ) : (
+              <>
+                <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Payment Type Name</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+                  placeholder="e.g. HDFC Credit Card, GPay, Sodexo"
+                  placeholderTextColor={theme.textSubtle}
+                  value={newPmName}
+                  onChangeText={setNewPmName}
+                />
+              </>
+            )}
+
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+              <Pressable
+                style={[styles.doneBtn, { flex: 1, marginTop: 0, backgroundColor: theme.surfaceAlt }]}
+                onPress={() => setCustomModal('')}
+              >
+                <Text style={{ color: theme.textMuted, fontWeight: '800' }}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.doneBtn, { flex: 2, marginTop: 0, backgroundColor: theme.emerald }]}
+                onPress={
+                  customModal === 'category'
+                    ? handleCreateCategory
+                    : customModal === 'subcategory'
+                      ? handleCreateSubCategory
+                      : handleCreatePaymentMethod
+                }
+                disabled={saving}
+              >
+                <Text style={styles.saveBtnText}>{saving ? 'Saving...' : 'Save to Account'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14 },
+  container: { flex: 1, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12 },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   segWrap: { flexDirection: 'row', padding: 3, borderRadius: 12, borderWidth: 1 },
   segBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9 },
   segText: { fontSize: 11, fontWeight: '700' },
   detailPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 99 },
-  amountHero: { alignItems: 'center', justifyContent: 'center', paddingVertical: 18 },
-  amountLabel: { fontSize: 12, fontWeight: '700', marginBottom: 6 },
+  amountHero: { alignItems: 'center', justifyContent: 'center', paddingVertical: 10 },
+  amountLabel: { fontSize: 12, fontWeight: '700', marginBottom: 4 },
   amountRow: { flexDirection: 'row', alignItems: 'center' },
-  currency: { fontSize: 30, fontWeight: '800', marginRight: 6 },
-  amountDigits: { fontSize: 48, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  catScroll: { gap: 8, paddingBottom: 10, alignItems: 'center' },
-  catPill: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 99, borderWidth: 1 },
-  metaScroll: { gap: 7, paddingBottom: 12, alignItems: 'center' },
+  currency: { fontSize: 28, fontWeight: '800', marginRight: 6 },
+  amountDigits: { fontSize: 42, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  catScroll: { gap: 8, paddingBottom: 8, alignItems: 'center', flexShrink: 0 },
+  catPill: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99, borderWidth: 1 },
+  subScroll: { gap: 6, paddingBottom: 8, alignItems: 'center', flexShrink: 0 },
+  metaScroll: { gap: 7, paddingBottom: 8, alignItems: 'center', flexShrink: 0 },
   miniChip: { paddingHorizontal: 11, paddingVertical: 6, borderRadius: 99, borderWidth: 1 },
-  keypadGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8, marginTop: 'auto', marginBottom: 12 },
-  keyBtn: { width: '31.8%', height: 52, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  keyText: { fontSize: 22, fontWeight: '700' },
-  saveBtn: { flexDirection: 'row', gap: 8, paddingVertical: 15, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  descInput: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, borderWidth: 1, fontSize: 13, marginBottom: 8 },
+  keypadGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 7, marginTop: 'auto', marginBottom: 10 },
+  keyBtn: { width: '31.8%', height: 46, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  keyText: { fontSize: 21, fontWeight: '700' },
+  saveBtn: { flexDirection: 'row', gap: 8, paddingVertical: 14, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   saveBtnText: { color: '#fff', fontWeight: '800', fontSize: 16 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' },
   modalCard: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },

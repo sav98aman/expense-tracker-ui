@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -140,33 +140,68 @@ export default function App() {
     await loadBootstrap(monthKey);
   }
 
+  async function handleSaveCategory(catPayload) {
+    const saved = await api.saveCategory(catPayload);
+    await loadBootstrap(monthKey);
+    return saved;
+  }
+
+  async function handleSavePaymentMethod(pmPayload) {
+    const saved = await api.savePaymentMethod(pmPayload);
+    await loadBootstrap(monthKey);
+    return saved;
+  }
+
   useEffect(() => {
-    checkSmsPermissionGranted().then((ok) => {
-      if (ok) setAutoSmsEnabled(true);
+    if (!isNativeSmsSupported()) return;
+    const syncPerm = () => {
+      checkSmsPermissionGranted().then((ok) => {
+        if (ok) {
+          setAutoSmsEnabled(true);
+          setSmsStatusMsg((prev) =>
+            prev && /denied|restricted|blocked/i.test(prev) ? 'SMS permission granted — auto-logging active' : prev
+          );
+        }
+      });
+    };
+    syncPerm();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') syncPerm();
     });
+    return () => sub.remove();
   }, []);
 
   const runInboxScan = useCallback(
     async (prefix = '') => {
       if (!data || !isNativeSmsSupported()) return { added: 0, scanned: 0 };
-      const existingIds = seenSmsIdsRef.current;
-      for (const t of data.transactions) existingIds.add(t.id);
+      try {
+        const existingIds = seenSmsIdsRef.current;
+        for (const t of data.transactions) existingIds.add(t.id);
 
-      const scan = await scanInboxAndAutoLog({
-        categories: data.categories,
-        existingIds,
-        saveTx: (tx) => api.addExpense(tx),
-        onFinishBatch: () => loadBootstrap(monthKey),
-      });
-      if (scan.added > 0) {
-        const msg = `${prefix}Auto-added ${scan.added} SMS ${scan.added === 1 ? 'entry' : 'entries'} to Ledger.`;
+        const scan = await scanInboxAndAutoLog({
+          categories: data.categories,
+          existingIds,
+          saveTx: (tx) => api.addExpense(tx),
+          onFinishBatch: () => loadBootstrap(monthKey),
+        });
+        if (scan.error) {
+          setSmsStatusMsg(scan.error);
+          return scan;
+        }
+        if (scan.added > 0) {
+          const msg = `${prefix}Auto-added ${scan.added} SMS ${scan.added === 1 ? 'entry' : 'entries'} to Ledger.`;
+          setSmsStatusMsg(msg);
+          setSmsToast(msg);
+          setTimeout(() => setSmsToast(''), 5000);
+        } else if (prefix) {
+          setSmsStatusMsg(`Scanned ${scan.scanned} SMS — all up to date.`);
+        }
+        return scan;
+      } catch (err) {
+        const msg = err?.message || 'Could not scan SMS inbox.';
         setSmsStatusMsg(msg);
-        setSmsToast(msg);
-        setTimeout(() => setSmsToast(''), 5000);
-      } else if (prefix) {
-        setSmsStatusMsg(`Scanned ${scan.scanned} SMS — all up to date.`);
+        return { added: 0, scanned: 0, error: msg };
       }
-      return scan;
     },
     [data, loadBootstrap, monthKey]
   );
@@ -204,7 +239,19 @@ export default function App() {
   async function handleEnableAutoSms() {
     const res = await requestSmsPermission();
     setSmsStatusMsg(res.reason);
-    if (!res.granted) return;
+    if (!res.granted) {
+      if (res.blockedByAndroid) {
+        Alert.alert(
+          'Unlock Android SMS Permission',
+          'Android blocks SMS on APKs installed outside Google Play ("App was denied access").\n\nTo allow it:\n1. Tap "Open App Info" below\n2. Tap the 3 dots (⋮) at top-right -> "Allow restricted settings"\n3. Tap Permissions -> SMS -> Allow\n\nThen switch back to Finley.',
+          [
+            { text: 'Not Now', style: 'cancel' },
+            { text: 'Open App Info', onPress: () => Linking.openSettings() },
+          ]
+        );
+      }
+      return;
+    }
     setAutoSmsEnabled(true);
     if (data) await runInboxScan('Enabled! ');
   }
@@ -278,6 +325,7 @@ export default function App() {
                   theme={theme}
                   transactions={data.transactions}
                   categories={data.categories}
+                  paymentMethods={data.paymentMethods}
                   settings={data.settings}
                   stealth={stealth}
                   onUpdate={handleUpdate}
@@ -285,7 +333,15 @@ export default function App() {
                 />
               )}
               {tab === 'add' && (
-                <AddScreen theme={theme} categories={data.categories} settings={data.settings} onSubmit={handleAdd} />
+                <AddScreen
+                  theme={theme}
+                  categories={data.categories}
+                  paymentMethods={data.paymentMethods}
+                  settings={data.settings}
+                  onSubmit={handleAdd}
+                  onSaveCategory={handleSaveCategory}
+                  onSavePaymentMethod={handleSavePaymentMethod}
+                />
               )}
               {tab === 'insights' && (
                 <InsightsScreen
@@ -304,8 +360,12 @@ export default function App() {
                   user={activeUser}
                   dbUser={data.user}
                   settings={data.settings}
+                  categories={data.categories}
+                  paymentMethods={data.paymentMethods}
                   currencyPresets={data.currencyPresets}
                   onSaveSettings={handleSaveSettings}
+                  onSaveCategory={handleSaveCategory}
+                  onSavePaymentMethod={handleSavePaymentMethod}
                   onSignOut={handleSignOut}
                   autoSmsEnabled={autoSmsEnabled}
                   smsStatusMsg={smsStatusMsg}

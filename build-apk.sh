@@ -46,16 +46,42 @@ fi
 echo "Using JAVA_HOME=$JAVA_HOME"
 echo "Using ANDROID_HOME=$ANDROID_HOME"
 
+mkdir -p "$HOME/.android"
+KS_FILE="$HOME/.android/finley-release.keystore"
+KS_ENV="$HOME/.android/finley-keystore.env"
+if [ ! -f "$KS_FILE" ] || [ ! -f "$KS_ENV" ]; then
+  rm -f "$KS_FILE" "$KS_ENV"
+  GEN_PASS="$(openssl rand -hex 16)"
+  keytool -genkeypair -v -storetype PKCS12 \
+    -keystore "$KS_FILE" -alias finley \
+    -keyalg RSA -keysize 2048 -validity 10000 \
+    -storepass "$GEN_PASS" -keypass "$GEN_PASS" \
+    -dname "CN=Finley Wealth Tracker, OU=Mobile, O=Finley, L=Bengaluru, S=KA, C=IN"
+  cat > "$KS_ENV" <<EOF
+FINLEY_STORE_FILE="$KS_FILE"
+FINLEY_KEY_ALIAS="finley"
+FINLEY_STORE_PASSWORD="$GEN_PASS"
+FINLEY_KEY_PASSWORD="$GEN_PASS"
+EOF
+  chmod 600 "$KS_ENV" "$KS_FILE"
+fi
+set -a
+source "$KS_ENV"
+set +a
+
 npx expo prebuild --platform android --clean --no-install
 
 cd android
 chmod +x gradlew
-./gradlew assembleRelease
+./gradlew assembleRelease bundleRelease
 
 APK_SRC="app/build/outputs/apk/release/app-release.apk"
+AAB_SRC="app/build/outputs/bundle/release/app-release.aab"
 cp "$APK_SRC" "$HOME/Downloads/finley.apk"
+cp "$AAB_SRC" "$HOME/Downloads/finley-playstore.aab"
 
 echo ""
-echo "APK built successfully!"
-echo "1) Project APK: /Users/aman/expense-tracker/mobile/android/$APK_SRC"
-echo "2) Ready to share on WhatsApp: $HOME/Downloads/finley.apk"
+echo "Signed Play-Store-ready APK + AAB built successfully!"
+echo "1) Direct APK (phone install): $HOME/Downloads/finley.apk"
+echo "2) Google Play Store AAB:      $HOME/Downloads/finley-playstore.aab"
+echo "3) Signing keystore (keep safe): $KS_FILE"

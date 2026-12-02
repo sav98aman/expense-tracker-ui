@@ -2,9 +2,15 @@
   "expo": {
     "name": "Finley",
     "slug": "finley",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "scheme": "finley",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0f172a"
+    },
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
@@ -12,13 +18,19 @@
     },
     "android": {
       "package": "com.finley",
+      "versionCode": 2,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0f172a"
+      },
       "permissions": [
         "android.permission.READ_SMS",
         "android.permission.RECEIVE_SMS"
       ]
     },
     "plugins": [
-      "./plugins/withAndroidSms"
+      "./plugins/withAndroidSms",
+      "./plugins/withPlayStoreSigning"
     ],
     "extra": {
       "eas": {
