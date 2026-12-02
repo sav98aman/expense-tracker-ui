@@ -5,7 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { generateUuid, todayIsoDate } from '../utils/format';
 import { parseQuickEntry } from '../utils/nlParser';
-import { parseBankSmsClient } from '../utils/smsParser';
+import { formatTime12h, parseBankSmsClient } from '../utils/smsParser';
 
 const FALLBACK_MODES = ['UPI', 'Card', 'Cash', 'NetBanking'];
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'BACK'];
@@ -25,6 +25,7 @@ export function AddScreen({
   const [subCategory, setSubCategory] = useState('');
   const [paymentMode, setPaymentMode] = useState(paymentMethods[0]?.name || 'UPI');
   const [moodTag, setMoodTag] = useState('None');
+  const [merchant, setMerchant] = useState('');
   const [description, setDescription] = useState('');
   const [myShare, setMyShare] = useState('');
   const [date, setDate] = useState(todayIsoDate());
@@ -99,8 +100,10 @@ export function AddScreen({
       await onSubmit({
         id: generateUuid(),
         date,
+        txTime: formatTime12h(),
         category,
         subCategory,
+        merchant: merchant.trim(),
         amount: num,
         myShareAmount: myShare ? Number(myShare) : num,
         paymentMode,
@@ -109,6 +112,7 @@ export function AddScreen({
       });
       setAmountStr('0');
       setSubCategory('');
+      setMerchant('');
       setDescription('');
       setMyShare('');
       setQuickText('');
@@ -394,17 +398,29 @@ export function AddScreen({
         })}
       </ScrollView>
 
-      {/* Direct Payment Description Field */}
-      <TextInput
-        style={[
-          styles.descInput,
-          { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
-        ]}
-        placeholder="Description (e.g. Dinner with team, Amazon order...)"
-        placeholderTextColor={theme.textSubtle}
-        value={description}
-        onChangeText={setDescription}
-      />
+      {/* Direct Where (Merchant) & Why (Description) Row */}
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+        <TextInput
+          style={[
+            styles.descInput,
+            { flex: 0.9, marginBottom: 0, backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
+          ]}
+          placeholder="Where (Swiggy, Shell...)"
+          placeholderTextColor={theme.textSubtle}
+          value={merchant}
+          onChangeText={setMerchant}
+        />
+        <TextInput
+          style={[
+            styles.descInput,
+            { flex: 1.2, marginBottom: 0, backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
+          ]}
+          placeholder="Why / Description..."
+          placeholderTextColor={theme.textSubtle}
+          value={description}
+          onChangeText={setDescription}
+        />
+      </View>
 
       {/* Tactile Numeric Keypad */}
       <View style={styles.keypadGrid}>
@@ -516,8 +532,10 @@ export function AddScreen({
                       Skipped: {item.reason}
                     </Text>
                   ) : (
-                    <Text style={{ fontSize: 12, color: theme.text, fontWeight: '700' }}>
-                      ✓ {item.transaction.type}: {currencySymbol}{item.transaction.amount} • {item.transaction.category} ({item.transaction.paymentMode})
+                    <Text style={{ fontSize: 12, color: theme.text, fontWeight: '700', lineHeight: 17 }}>
+                      ✓ {currencySymbol}{item.transaction.amount} • Where: {item.transaction.merchant}
+                      {'\n'}Why: {item.transaction.category}
+                      {item.transaction.subCategory ? ` › ${item.transaction.subCategory}` : ''} • {item.transaction.txTime || item.transaction.date} ({item.transaction.paymentMode})
                     </Text>
                   )}
                 </View>

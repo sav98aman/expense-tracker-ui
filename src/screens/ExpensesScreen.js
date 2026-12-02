@@ -11,6 +11,7 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
   const [catFilter, setCatFilter] = useState('All');
   const [editing, setEditing] = useState(null);
   const [editAmount, setEditAmount] = useState('');
+  const [editMerchant, setEditMerchant] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editCat, setEditCat] = useState('');
   const [editSubCat, setEditSubCat] = useState('');
@@ -38,8 +39,10 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
           !q ||
           t.category.toLowerCase().includes(q) ||
           (t.subCategory || '').toLowerCase().includes(q) ||
+          (t.merchant || '').toLowerCase().includes(q) ||
           (t.description || '').toLowerCase().includes(q) ||
-          (t.paymentMode || '').toLowerCase().includes(q)
+          (t.paymentMode || '').toLowerCase().includes(q) ||
+          (t.txTime || '').toLowerCase().includes(q)
       )
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [transactions, search, typeFilter, catFilter]);
@@ -69,6 +72,7 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
     Haptics.selectionAsync().catch(() => {});
     setEditing(tx);
     setEditAmount(String(tx.myShareAmount ?? tx.amount));
+    setEditMerchant(tx.merchant || '');
     setEditDesc(tx.description || '');
     setEditCat(tx.category);
     setEditSubCat(tx.subCategory || '');
@@ -81,6 +85,7 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
     await onUpdate(editing.id, {
       amount: Number(editAmount),
       myShareAmount: Number(editAmount),
+      merchant: editMerchant,
       description: editDesc,
       category: editCat,
       subCategory: editSubCat,
@@ -263,8 +268,10 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
                             </View>
                           ) : null}
                         </View>
-                        <Text style={[styles.rowSub, { color: theme.textMuted }]} numberOfLines={1}>
+                        <Text style={[styles.rowSub, { color: theme.textMuted }]} numberOfLines={2}>
+                          {tx.merchant ? `${tx.merchant} • ` : ''}
                           {tx.subCategory ? `${tx.subCategory} • ` : ''}
+                          {tx.txTime ? `${tx.txTime} • ` : ''}
                           {tx.paymentMode}
                           {tx.description ? ` • ${tx.description}` : ''}
                         </Text>
@@ -358,7 +365,15 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
                 </Pressable>
               ))}
             </View>
-            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Description</Text>
+            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Where (Merchant / Payee)</Text>
+            <TextInput
+              style={[styles.modalInput, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+              placeholder="e.g. Swiggy, Amazon, Rajesh..."
+              placeholderTextColor={theme.textSubtle}
+              value={editMerchant}
+              onChangeText={setEditMerchant}
+            />
+            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Why / Description</Text>
             <TextInput
               style={[styles.modalInput, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
               value={editDesc}

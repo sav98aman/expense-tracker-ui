@@ -1,5 +1,5 @@
 import { NativeEventEmitter, NativeModules, PermissionsAndroid, Platform } from 'react-native';
-import { parseBankSmsClient } from '../utils/smsParser';
+import { formatTime12h, parseBankSmsClient } from '../utils/smsParser';
 
 const FinleySms = NativeModules.FinleySms;
 
@@ -86,12 +86,12 @@ export async function scanInboxAndAutoLog({ categories, existingIds, saveTx, onF
     let added = 0;
 
     for (const sms of messages || []) {
-      const parsed = parseBankSmsClient(sms.body, categories);
+      const parsed = parseBankSmsClient(sms.body, categories, {
+        fallbackDate: sms.dateMs ? toLocalIsoDate(sms.dateMs) : undefined,
+        fallbackTime: sms.dateMs ? formatTime12h(sms.dateMs) : undefined,
+      });
       if (parsed.ignored) continue;
-      const tx = {
-        ...parsed.transaction,
-        date: sms.dateMs ? toLocalIsoDate(sms.dateMs) : parsed.transaction.date,
-      };
+      const tx = parsed.transaction;
       if (existingIds.has(tx.id)) continue;
       existingIds.add(tx.id);
       const res = await saveTx(tx);
@@ -115,15 +115,15 @@ export function subscribeToIncomingSms({ categories, existingIds, saveTx, onAfte
   const emitter = new NativeEventEmitter(FinleySms);
   const sub = emitter.addListener('FinleySmsReceived', async (sms) => {
     try {
-      const parsed = parseBankSmsClient(sms?.body, categories);
+      const parsed = parseBankSmsClient(sms?.body, categories, {
+        fallbackDate: sms?.dateMs ? toLocalIsoDate(sms.dateMs) : undefined,
+        fallbackTime: sms?.dateMs ? formatTime12h(sms.dateMs) : undefined,
+      });
       if (parsed.ignored) {
         onStatus?.(`Ignored non-debit SMS (${parsed.reason})`);
         return;
       }
-      const tx = {
-        ...parsed.transaction,
-        date: sms?.dateMs ? toLocalIsoDate(sms.dateMs) : parsed.transaction.date,
-      };
+      const tx = parsed.transaction;
       if (existingIds.has(tx.id)) return;
       existingIds.add(tx.id);
       const res = await saveTx(tx);

@@ -24,6 +24,7 @@ export function SettingsScreen({
   smsStatusMsg,
   onEnableAutoSms,
   onScanSmsNow,
+  onOpenGuide,
 }) {
   const [salary, setSalary] = useState(String(settings.MonthlySalary || ''));
   const [warnThreshold, setWarnThreshold] = useState(String(settings.WarnThreshold || '0.8'));
@@ -388,6 +389,14 @@ export function SettingsScreen({
           </>
         ) : null}
       </View>
+
+      <Pressable
+        style={[styles.saveBtn, { backgroundColor: theme.primarySoft, marginTop: 14, flexDirection: 'row', justifyContent: 'center', gap: 8 }]}
+        onPress={onOpenGuide}
+      >
+        <Ionicons name="book-outline" size={17} color={theme.primary} />
+        <Text style={[styles.saveBtnText, { color: theme.primary, fontSize: 14 }]}>How to Use Finley (User Guide)</Text>
+      </Pressable>
 
       <Pressable style={styles.logoutBtn} onPress={onSignOut}>
         <Text style={[styles.logoutText, { color: theme.rose }]}>Sign Out</Text>

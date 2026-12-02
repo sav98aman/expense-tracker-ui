@@ -24,6 +24,7 @@ import { ExpensesScreen } from './src/screens/ExpensesScreen';
 import { InsightsScreen } from './src/screens/InsightsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { AdminScreen } from './src/screens/AdminScreen';
+import { UserGuideModal } from './src/components/UserGuideModal';
 
 const BASE_TABS = [
   { key: 'home', label: 'Home', icon: 'home-outline', activeIcon: 'home' },
@@ -47,6 +48,7 @@ export default function App() {
   const [autoSmsEnabled, setAutoSmsEnabled] = useState(false);
   const [smsStatusMsg, setSmsStatusMsg] = useState('');
   const [smsToast, setSmsToast] = useState('');
+  const [guideOpen, setGuideOpen] = useState(false);
   const syncedUidRef = useRef('');
   const seenSmsIdsRef = useRef(new Set());
 
@@ -318,6 +320,10 @@ export default function App() {
                   onOpenAdd={() => setTab('add')}
                   onOpenLedger={() => setTab('expenses')}
                   onOpenInsights={() => setTab('insights')}
+                  autoSmsEnabled={autoSmsEnabled}
+                  onEnableAutoSms={handleEnableAutoSms}
+                  onScanSmsNow={handleScanSmsNow}
+                  onOpenGuide={() => setGuideOpen(true)}
                 />
               )}
               {tab === 'expenses' && (
@@ -371,12 +377,21 @@ export default function App() {
                   smsStatusMsg={smsStatusMsg}
                   onEnableAutoSms={handleEnableAutoSms}
                   onScanSmsNow={handleScanSmsNow}
+                  onOpenGuide={() => setGuideOpen(true)}
                 />
               )}
               {tab === 'admin' && isAdmin && (
                 <AdminScreen theme={theme} currentUid={activeUser.uid} settings={data.settings} />
               )}
             </View>
+
+            <UserGuideModal
+              visible={guideOpen}
+              onClose={() => setGuideOpen(false)}
+              theme={theme}
+              autoSmsEnabled={autoSmsEnabled}
+              onEnableAutoSms={handleEnableAutoSms}
+            />
 
             {smsToast ? (
               <Pressable

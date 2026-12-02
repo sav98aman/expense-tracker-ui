@@ -5,6 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { AreaTrendChart, SemiGauge } from '../components/Charts';
 import { buildRichAnalytics } from '../utils/analytics';
+import { isNativeSmsSupported } from '../services/smsAutoReader';
 import { formatMoney, formatMonthLabel } from '../utils/format';
 
 export function HomeScreen({
@@ -20,6 +21,10 @@ export function HomeScreen({
   onOpenAdd,
   onOpenLedger,
   onOpenInsights,
+  autoSmsEnabled,
+  onEnableAutoSms,
+  onScanSmsNow,
+  onOpenGuide,
 }) {
   const [filterMode, setFilterMode] = useState('All');
   const [expandedCat, setExpandedCat] = useState(null);
@@ -136,8 +141,69 @@ export function HomeScreen({
           >
             <Ionicons name={stealth ? 'eye-off-outline' : 'eye-outline'} size={16} color={theme.text} />
           </Pressable>
+
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              onOpenGuide?.();
+            }}
+            style={[styles.iconBtn, { backgroundColor: theme.primarySoft, borderColor: theme.primary }]}
+          >
+            <Ionicons name="help-circle-outline" size={17} color={theme.primary} />
+          </Pressable>
         </View>
       </View>
+
+      {/* Auto-SMS Quick Status / Activation Banner */}
+      {isNativeSmsSupported() ? (
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: autoSmsEnabled ? theme.emeraldSoft : theme.surface,
+              borderColor: autoSmsEnabled ? theme.emerald : theme.primary,
+              padding: 12,
+              marginBottom: 10,
+            },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 13, fontWeight: '800', color: theme.text }}>
+                {autoSmsEnabled ? 'Auto SMS Tracking Active' : 'Enable Automatic SMS Expense Tracking'}
+              </Text>
+              <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 2, lineHeight: 15 }}>
+                {autoSmsEnabled
+                  ? 'Captures amount deducted, where, why & timing from bank alerts.'
+                  : 'Auto-saves money deducted, merchant (where), category (why) & time.'}
+              </Text>
+            </View>
+            {autoSmsEnabled ? (
+              <Pressable
+                onPress={onScanSmsNow}
+                style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: theme.emerald }}
+              >
+                <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>Scan</Text>
+              </Pressable>
+            ) : (
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <Pressable
+                  onPress={onOpenGuide}
+                  style={{ paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border }}
+                >
+                  <Text style={{ color: theme.text, fontSize: 12, fontWeight: '700' }}>Guide</Text>
+                </Pressable>
+                <Pressable
+                  onPress={onEnableAutoSms}
+                  style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: theme.primary }}
+                >
+                  <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>Enable</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
+      ) : null}
 
       {/* Primary Cashflow Overview Card (paper-trade Card + Inset 2x2 Grid) */}
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }, theme.shadow]}>
