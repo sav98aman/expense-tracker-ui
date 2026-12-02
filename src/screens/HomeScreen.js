@@ -382,7 +382,7 @@ export function HomeScreen({
           >
             {/* Card Header */}
             <View style={styles.catHeader}>
-              <CategoryBadge name={c.category} size={42} iconSize={19} />
+              <CategoryBadge name={c.category} icon={c.icon} size={42} iconSize={19} />
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={[styles.catName, { color: theme.text }]}>{c.category}</Text>
                 <View style={styles.catMetaRow}>

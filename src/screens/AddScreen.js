@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -67,6 +67,19 @@ export function AddScreen({
     const names = (paymentMethods || []).filter((p) => p.active !== false).map((p) => p.name);
     return names.length ? names : FALLBACK_MODES;
   }, [paymentMethods]);
+
+  useEffect(() => {
+    if (visibleCategories.length && !visibleCategories.some((c) => c.category === category)) {
+      setCategory(visibleCategories[0].category);
+      setSubCategory('');
+    }
+  }, [visibleCategories, category]);
+
+  useEffect(() => {
+    if (modeList.length && !modeList.includes(paymentMode)) {
+      setPaymentMode(modeList[0]);
+    }
+  }, [modeList, paymentMode]);
 
   function onKeyPress(key) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -299,7 +312,7 @@ export function AddScreen({
                 },
               ]}
             >
-              <CategoryBadge name={c.category} size={24} iconSize={12} />
+              <CategoryBadge name={c.category} icon={c.icon} size={24} iconSize={12} />
               <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.text }}>
                 {c.category}
               </Text>

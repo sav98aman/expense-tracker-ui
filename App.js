@@ -7,7 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { api } from './src/services/api';
 import { auth, isFirebaseConfigured } from './src/services/firebase';
-import { clearSession, getSessionUser } from './src/services/session';
+import { clearSession, getSessionUser, hydrateSession } from './src/services/session';
 import {
   checkSmsPermissionGranted,
   consumeSharedSmsText,
@@ -40,6 +40,7 @@ const BASE_TABS = [
 export default function App() {
   const [user, setUser] = useState(isFirebaseConfigured ? undefined : null);
   const [sessionUser, setSessionUser] = useState(() => getSessionUser());
+  const [sessionLoaded, setSessionLoaded] = useState(Platform.OS === 'web');
   const [themeMode, setThemeMode] = useState('light');
   const [tab, setTab] = useState('home');
   const [monthKey, setMonthKey] = useState(() => new Date().toISOString().slice(0, 7));
@@ -59,6 +60,15 @@ export default function App() {
   const toggleTheme = () => setThemeMode((m) => (m === 'light' ? 'dark' : 'light'));
 
   const activeUser = user || sessionUser;
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    hydrateSession()
+      .then((s) => {
+        if (s?.user) setSessionUser(s.user);
+      })
+      .finally(() => setSessionLoaded(true));
+  }, []);
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
@@ -345,7 +355,7 @@ export default function App() {
     if (auth?.currentUser) signOut(auth);
   }
 
-  if (activeUser === undefined) {
+  if (!sessionLoaded || activeUser === undefined) {
     return (
       <SafeAreaProvider>
         <View style={[styles.center, { backgroundColor: theme.bg }]}>
@@ -449,6 +459,7 @@ export default function App() {
                   onSaveSettings={handleSaveSettings}
                   onSaveCategory={handleSaveCategory}
                   onSavePaymentMethod={handleSavePaymentMethod}
+                  onChangePassword={(payload) => api.changePassword(payload)}
                   onSignOut={handleSignOut}
                   autoSmsEnabled={autoSmsEnabled}
                   smsStatusMsg={smsStatusMsg}

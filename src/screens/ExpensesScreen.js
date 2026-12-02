@@ -232,7 +232,12 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
                         idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border },
                       ]}
                     >
-                      <CategoryBadge name={tx.category} size={36} iconSize={17} />
+                      <CategoryBadge
+                        name={tx.category}
+                        icon={categories.find((c) => c.category === tx.category)?.icon}
+                        size={36}
+                        iconSize={17}
+                      />
                       <View style={{ flex: 1, marginLeft: 10 }}>
                         <View style={styles.rowTop}>
                           <Text style={[styles.rowTitle, { color: theme.text }]}>{tx.category}</Text>

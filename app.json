@@ -2,7 +2,7 @@
   "expo": {
     "name": "Finley",
     "slug": "finley",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "scheme": "finley",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -14,11 +14,11 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.finley.app"
+      "bundleIdentifier": "com.finley.tracker"
     },
     "android": {
-      "package": "com.finley",
-      "versionCode": 2,
+      "package": "com.finley.tracker",
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0f172a"

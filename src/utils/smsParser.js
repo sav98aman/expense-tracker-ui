@@ -94,6 +94,30 @@ function simpleHash(str) {
   return (h >>> 0).toString(16);
 }
 
+function escapeRegExp(s) {
+  return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchCustomCategory(combined, categories = []) {
+  for (const cat of categories) {
+    if (cat?.active === false || !cat?.category) continue;
+    for (const sub of cat.subcategories || []) {
+      const cleanSub = String(sub || '').trim();
+      if (cleanSub.length < 3) continue;
+      if (new RegExp(`\\b${escapeRegExp(cleanSub)}\\b`, 'i').test(combined)) {
+        return { category: cat.category, subCategory: cleanSub };
+      }
+    }
+    const cleanCat = String(cat.category).trim();
+    if (cleanCat.length >= 3 && !/^other$/i.test(cleanCat)) {
+      if (new RegExp(`\\b${escapeRegExp(cleanCat)}\\b`, 'i').test(combined)) {
+        return { category: cat.category, subCategory: '' };
+      }
+    }
+  }
+  return null;
+}
+
 export function parseBankSmsClient(rawText, categories = [], { fallbackDate, fallbackTime } = {}) {
   const text = String(rawText || '').trim();
   if (!text) return { ignored: true, reason: 'Empty message' };
@@ -105,17 +129,25 @@ export function parseBankSmsClient(rawText, categories = [], { fallbackDate, fal
   if (!(amount > 0)) return { ignored: true, reason: 'Amount not found' };
 
   const merchant = extractMerchant(text);
-  const isInv = INVESTMENT_HINTS.test(`${merchant} ${text}`);
+  const combined = `${merchant} ${text}`;
+  const isInv = INVESTMENT_HINTS.test(combined);
   const fallbackExpense =
     categories.find((c) => c.category === 'Other') || categories.find((c) => c.type === 'Expense');
   let category = fallbackExpense ? fallbackExpense.category : 'Other';
   let subCategory = '';
-  for (const [re, target, targetSub] of CATEGORY_RULES) {
-    if (re.test(`${merchant} ${text}`)) {
-      const found = categories.find((c) => c.category.toLowerCase().includes(target.split(' ')[0].toLowerCase()));
-      category = found ? found.category : target;
-      subCategory = targetSub || '';
-      break;
+
+  const customMatch = matchCustomCategory(combined, categories);
+  if (customMatch) {
+    category = customMatch.category;
+    subCategory = customMatch.subCategory;
+  } else {
+    for (const [re, target, targetSub] of CATEGORY_RULES) {
+      if (re.test(combined)) {
+        const found = categories.find((c) => c.category.toLowerCase().includes(target.split(' ')[0].toLowerCase()));
+        category = found ? found.category : target;
+        subCategory = targetSub || '';
+        break;
+      }
     }
   }
   if (isInv) {

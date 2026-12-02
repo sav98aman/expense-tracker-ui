@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -19,6 +19,7 @@ export function SettingsScreen({
   onSaveSettings,
   onSaveCategory,
   onSavePaymentMethod,
+  onChangePassword,
   onSignOut,
   autoSmsEnabled,
   smsStatusMsg,
@@ -33,12 +34,26 @@ export function SettingsScreen({
   const [status, setStatus] = useState('');
   const [newPm, setNewPm] = useState('');
   const [selectedCatId, setSelectedCatId] = useState(categories[0]?.id || '');
+  const [editCatName, setEditCatName] = useState('');
+  const [editCatBudget, setEditCatBudget] = useState('0');
   const [newSub, setNewSub] = useState('');
   const [newCatName, setNewCatName] = useState('');
   const [newCatType, setNewCatType] = useState('Expense');
   const [metaMsg, setMetaMsg] = useState('');
+  const [currPass, setCurrPass] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [passMsg, setPassMsg] = useState('');
   const role = dbUser?.role || 'user';
   const isAdmin = role === 'admin';
+
+  useEffect(() => {
+    const active = categories.find((c) => c.id === selectedCatId) || categories[0];
+    if (active) {
+      if (!categories.some((c) => c.id === selectedCatId)) setSelectedCatId(active.id);
+      setEditCatName(active.category || '');
+      setEditCatBudget(String(Number(active.monthlyBudget || 0)));
+    }
+  }, [categories, selectedCatId]);
 
   async function handleSave() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -265,8 +280,50 @@ export function SettingsScreen({
           return (
             <View style={{ marginTop: 6, padding: 10, borderRadius: 12, backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border }}>
               <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text, marginBottom: 6 }}>
-                Sub-categories for {activeCat.category} ({activeCat.type})
+                Edit {activeCat.category} ({activeCat.type}) &amp; Sub-categories
               </Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                <TextInput
+                  style={[styles.input, { flex: 1.4, backgroundColor: theme.surface, borderColor: theme.border, color: theme.text, padding: 9 }]}
+                  placeholder="Category name"
+                  placeholderTextColor={theme.textSubtle}
+                  value={editCatName}
+                  onChangeText={setEditCatName}
+                />
+                <TextInput
+                  style={[styles.input, { flex: 1, backgroundColor: theme.surface, borderColor: theme.border, color: theme.text, padding: 9 }]}
+                  keyboardType="numeric"
+                  placeholder="Monthly Budget"
+                  placeholderTextColor={theme.textSubtle}
+                  value={editCatBudget}
+                  onChangeText={setEditCatBudget}
+                />
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                <Pressable
+                  style={[styles.chip, { flex: 1, alignItems: 'center', backgroundColor: theme.primary, borderColor: theme.primary }]}
+                  onPress={async () => {
+                    const cleanName = editCatName.trim();
+                    const budget = Math.max(0, Number(editCatBudget || 0));
+                    if (!cleanName || !Number.isFinite(budget)) return;
+                    await onSaveCategory?.({ ...activeCat, category: cleanName, monthlyBudget: budget });
+                    setMetaMsg(`Saved "${cleanName}" (Budget: ${budget})`);
+                  }}
+                >
+                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>Save Name / Budget</Text>
+                </Pressable>
+                {categories.length > 1 ? (
+                  <Pressable
+                    style={[styles.chip, { backgroundColor: theme.roseSoft, borderColor: theme.rose }]}
+                    onPress={async () => {
+                      await onSaveCategory?.({ ...activeCat, active: false });
+                      setMetaMsg(`Removed category "${activeCat.category}"`);
+                    }}
+                  >
+                    <Text style={{ color: theme.rose, fontWeight: '800', fontSize: 12 }}>Remove</Text>
+                  </Pressable>
+                ) : null}
+              </View>
               <View style={styles.chipRow}>
                 {subs.map((sc) => (
                   <View key={sc} style={[styles.chip, { backgroundColor: theme.surface, borderColor: theme.border, flexDirection: 'row', alignItems: 'center', gap: 5 }]}>
@@ -398,6 +455,54 @@ export function SettingsScreen({
           </>
         ) : null}
       </View>
+
+      {dbUser?.provider === 'password' && onChangePassword ? (
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border, marginTop: 14 }, theme.shadow]}>
+          <Text style={[styles.cardHeader, { color: theme.text }]}>Account Security</Text>
+          <Text style={[styles.label, { color: theme.textMuted }]}>Current Password</Text>
+          <TextInput
+            style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+            secureTextEntry
+            placeholder="Enter current password"
+            placeholderTextColor={theme.textSubtle}
+            value={currPass}
+            onChangeText={setCurrPass}
+          />
+          <Text style={[styles.label, { color: theme.textMuted }]}>New Password (6+ chars)</Text>
+          <TextInput
+            style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+            secureTextEntry
+            placeholder="Enter new password"
+            placeholderTextColor={theme.textSubtle}
+            value={newPass}
+            onChangeText={setNewPass}
+          />
+          {passMsg ? (
+            <Text style={{ fontSize: 12, fontWeight: '700', color: passMsg.includes('Updated') ? theme.emerald : theme.rose, marginTop: 8 }}>
+              {passMsg}
+            </Text>
+          ) : null}
+          <Pressable
+            style={[styles.saveBtn, { backgroundColor: theme.primary, marginTop: 12 }]}
+            onPress={async () => {
+              if (newPass.length < 6) {
+                setPassMsg('New password must be at least 6 characters.');
+                return;
+              }
+              try {
+                await onChangePassword({ currentPassword: currPass, newPassword: newPass });
+                setCurrPass('');
+                setNewPass('');
+                setPassMsg('Updated password successfully.');
+              } catch (err) {
+                setPassMsg(err?.message || 'Could not update password');
+              }
+            }}
+          >
+            <Text style={styles.saveBtnText}>Update Password</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       <Pressable
         style={[styles.saveBtn, { backgroundColor: theme.primarySoft, marginTop: 14, flexDirection: 'row', justifyContent: 'center', gap: 8 }]}

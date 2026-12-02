@@ -156,6 +156,40 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
       promise.resolve("")
     }
   }
+
+  @ReactMethod
+  fun setSessionJson(raw: String) {
+    try {
+      reactCtx
+        .getSharedPreferences("finley_session_prefs", Context.MODE_PRIVATE)
+        .edit()
+        .putString("session_v1", raw)
+        .apply()
+    } catch (_: Exception) {}
+  }
+
+  @ReactMethod
+  fun getSessionJson(promise: Promise) {
+    try {
+      val v = reactCtx
+        .getSharedPreferences("finley_session_prefs", Context.MODE_PRIVATE)
+        .getString("session_v1", "") ?: ""
+      promise.resolve(v)
+    } catch (_: Exception) {
+      promise.resolve("")
+    }
+  }
+
+  @ReactMethod
+  fun clearSessionJson() {
+    try {
+      reactCtx
+        .getSharedPreferences("finley_session_prefs", Context.MODE_PRIVATE)
+        .edit()
+        .remove("session_v1")
+        .apply()
+    } catch (_: Exception) {}
+  }
 }
 `;
 }

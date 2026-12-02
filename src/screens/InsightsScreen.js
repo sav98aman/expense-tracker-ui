@@ -51,11 +51,16 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData })
         paydayBurnPct: serverInsights.paydayBurnPct ?? base.paydayBurnPct,
         moodTotals: serverInsights.moodTotals ?? base.moodTotals,
         momComparison: serverInsights.momComparison ?? base.momComparison,
+        topMerchants: serverInsights.topMerchants ?? base.topMerchants,
+        subCategoryBreakdown: serverInsights.subCategoryBreakdown ?? base.subCategoryBreakdown,
         sixMonthTrend: serverInsights.sixMonthTrend?.length ? serverInsights.sixMonthTrend : base.sixMonthTrend,
       };
     }
     return base;
   }, [fullData, serverInsights]);
+
+  const [mYear, mNum] = monthKey.split('-').map(Number);
+  const daysInMonth = mYear && mNum ? new Date(mYear, mNum, 0).getDate() : 30;
 
   if (loading && !analytics) {
     return (
@@ -208,6 +213,42 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData })
               );
             })}
           </View>
+
+          {(analytics.topMerchants?.length > 0 || analytics.subCategoryBreakdown?.length > 0) ? (
+            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }, theme.shadow]}>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>Where &amp; Why Breakdown</Text>
+              {analytics.topMerchants?.length > 0 ? (
+                <>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted, marginTop: 4 }}>TOP PLACES (WHERE)</Text>
+                  {analytics.topMerchants.map((m) => (
+                    <View key={m.merchant} style={[styles.rowBetween, { marginTop: 8 }]}>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text, flex: 1 }} numberOfLines={1}>
+                        {m.merchant} <Text style={{ color: theme.textMuted, fontWeight: '600' }}>({m.count})</Text>
+                      </Text>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: theme.primary }}>
+                        {formatMoney(m.amount, settings, stealth)}
+                      </Text>
+                    </View>
+                  ))}
+                </>
+              ) : null}
+              {analytics.subCategoryBreakdown?.length > 0 ? (
+                <>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted, marginTop: 12 }}>SUB-CATEGORIES (WHY)</Text>
+                  {analytics.subCategoryBreakdown.map((sc) => (
+                    <View key={`${sc.category}-${sc.subCategory}`} style={[styles.rowBetween, { marginTop: 8 }]}>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text, flex: 1 }} numberOfLines={1}>
+                        {sc.category} › {sc.subCategory} <Text style={{ color: theme.textMuted, fontWeight: '600' }}>({sc.count})</Text>
+                      </Text>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: theme.emerald }}>
+                        {formatMoney(sc.amount, settings, stealth)}
+                      </Text>
+                    </View>
+                  ))}
+                </>
+              ) : null}
+            </View>
+          ) : null}
         </>
       )}
 
@@ -260,9 +301,9 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData })
               )}
             </View>
 
-            {/* Tap any date 1..30 */}
+            {/* Tap any date 1..daysInMonth */}
             <View style={styles.heatGrid}>
-              {Array.from({ length: 30 }, (_, idx) => {
+              {Array.from({ length: daysInMonth }, (_, idx) => {
                 const day = idx + 1;
                 const amt = analytics.dailyMap.get(day) || 0;
                 const intensity = amt === 0 ? 0 : amt / maxHeat;

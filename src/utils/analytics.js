@@ -150,6 +150,30 @@ export function buildRichAnalytics(data) {
     changePct: c.actual > 0 ? 100 : 0,
   }));
 
+  // Top Merchants ("Where") & Sub-Categories ("Why")
+  const merchantMap = new Map();
+  const subCatMap = new Map();
+  for (const t of activeExpenses) {
+    const share = Number(t.myShareAmount ?? t.amount);
+    const mName = String(t.merchant || '').trim();
+    if (mName) {
+      const mRow = merchantMap.get(mName) || { merchant: mName, category: t.category, amount: 0, count: 0 };
+      mRow.amount += share;
+      mRow.count += 1;
+      merchantMap.set(mName, mRow);
+    }
+    const scName = String(t.subCategory || '').trim();
+    if (scName) {
+      const key = `${t.category}::${scName}`;
+      const scRow = subCatMap.get(key) || { category: t.category, subCategory: scName, amount: 0, count: 0 };
+      scRow.amount += share;
+      scRow.count += 1;
+      subCatMap.set(key, scRow);
+    }
+  }
+  const topMerchants = Array.from(merchantMap.values()).sort((a, b) => b.amount - a.amount).slice(0, 6);
+  const subCategoryBreakdown = Array.from(subCatMap.values()).sort((a, b) => b.amount - a.amount).slice(0, 8);
+
   return {
     healthScore,
     needs,
@@ -159,6 +183,8 @@ export function buildRichAnalytics(data) {
     wantsPct: salary > 0 ? Math.round((wants / salary) * 100) : 0,
     wealthPct: salary > 0 ? Math.round((wealth / salary) * 100) : 0,
     paymentModes,
+    topMerchants,
+    subCategoryBreakdown,
     weekdayAvg,
     weekendAvg,
     dailyMap,

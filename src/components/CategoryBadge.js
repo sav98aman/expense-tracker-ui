@@ -1,5 +1,5 @@
 import React from 'react';
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 const CATEGORY_MAP = [
@@ -13,15 +13,20 @@ const CATEGORY_MAP = [
   [/stock|share|invest/i, 'stats-chart', '#3B82F6'],
 ];
 
+const EXTRA_COLORS = ['#0D9488', '#D97706', '#7C3AED', '#2563EB', '#DB2777', '#059669'];
+
 export function getCategoryVisual(name = '') {
   for (const [re, icon, color] of CATEGORY_MAP) {
-    if (re.test(name)) return { icon, color };
+    if (re.test(name)) return { icon, color, matched: true };
   }
-  return { icon: 'wallet-outline', color: '#64748B' };
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  return { icon: 'wallet-outline', color: EXTRA_COLORS[hash % EXTRA_COLORS.length], matched: false };
 }
 
-export function CategoryBadge({ name, size = 38, iconSize = 18 }) {
-  const { icon, color } = getCategoryVisual(name);
+export function CategoryBadge({ name, icon: customIcon, size = 38, iconSize = 18 }) {
+  const { icon, color, matched } = getCategoryVisual(name);
+  const showEmoji = !matched && customIcon && customIcon !== '📌';
   return (
     <View
       style={{
@@ -33,7 +38,11 @@ export function CategoryBadge({ name, size = 38, iconSize = 18 }) {
         justifyContent: 'center',
       }}
     >
-      <Ionicons name={icon} size={iconSize} color={color} />
+      {showEmoji ? (
+        <Text style={{ fontSize: Math.max(12, iconSize) }}>{customIcon}</Text>
+      ) : (
+        <Ionicons name={icon} size={iconSize} color={color} />
+      )}
     </View>
   );
 }

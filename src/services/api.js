@@ -30,6 +30,8 @@ export const api = {
     request('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
   loginEmail: (payload) =>
     request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
+  changePassword: (payload) =>
+    request('/api/auth/change-password', { method: 'POST', body: JSON.stringify(payload) }),
   syncSession: (meta = {}) =>
     request('/api/auth/session', { method: 'POST', body: JSON.stringify(meta) }),
   bootstrap: (month) => request(`/api/bootstrap?month=${encodeURIComponent(month)}`),
