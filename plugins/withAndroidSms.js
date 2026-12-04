@@ -190,6 +190,107 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
         .apply()
     } catch (_: Exception) {}
   }
+
+  @ReactMethod
+  fun setApiUrl(url: String) {
+    try {
+      reactCtx
+        .getSharedPreferences("finley_session_prefs", Context.MODE_PRIVATE)
+        .edit()
+        .putString("api_url", url)
+        .apply()
+    } catch (_: Exception) {}
+  }
+}
+`;
+}
+
+function smsReceiverSource(pkg) {
+  return `package ${pkg}
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.Telephony
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+
+class FinleySmsReceiver : BroadcastReceiver() {
+  companion object {
+    private val executor = Executors.newSingleThreadExecutor()
+    private val DEBIT_RE = Regex("\\\\b(debited|spent|paid|sent|withdrawn|purchase|charged|txn of|trxn|payment of|deducted)\\\\b", RegexOption.IGNORE_CASE)
+    private val IGNORE_RE = Regex("\\\\b(otp|one time password|verification code|do not share|will expire|avail(?:able)? bal(?:ance)? only|statement is ready|due date|emi reminder)\\\\b", RegexOption.IGNORE_CASE)
+  }
+
+  override fun onReceive(context: Context, intent: Intent) {
+    if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+    val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+      || ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+    if (!hasPerm) return
+
+    val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
+    if (messages.isEmpty()) return
+
+    val bodyBuilder = StringBuilder()
+    var tsMs = System.currentTimeMillis()
+    for (msg in messages) {
+      bodyBuilder.append(msg.displayMessageBody ?: "")
+      if (msg.timestampMillis > 0) tsMs = msg.timestampMillis
+    }
+    val body = bodyBuilder.toString().trim()
+    if (body.isEmpty()) return
+    if (!DEBIT_RE.containsMatchIn(body)) return
+    if (IGNORE_RE.containsMatchIn(body) && !DEBIT_RE.containsMatchIn(body)) return
+
+    val prefs = context.getSharedPreferences("finley_session_prefs", Context.MODE_PRIVATE)
+    val sessionRaw = prefs.getString("session_v1", "") ?: ""
+    if (sessionRaw.isEmpty()) return
+    val token = try { JSONObject(sessionRaw).optString("token", "") } catch (_: Exception) { "" }
+    if (token.isEmpty()) return
+    val apiUrl = (prefs.getString("api_url", "") ?: "").ifEmpty { "https://expense-tracker-wu45.onrender.com" }.trimEnd('/')
+
+    val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(tsMs))
+    val timeStr = SimpleDateFormat("h:mm a", Locale.US).format(Date(tsMs))
+
+    val pending = goAsync()
+    executor.execute {
+      var conn: HttpURLConnection? = null
+      try {
+        val url = URL("$apiUrl/api/sms/parse")
+        conn = (url.openConnection() as HttpURLConnection).apply {
+          requestMethod = "POST"
+          connectTimeout = 10000
+          readTimeout = 15000
+          doOutput = true
+          setRequestProperty("Content-Type", "application/json")
+          setRequestProperty("Authorization", "Bearer $token")
+        }
+        val payload = JSONObject().apply {
+          put("message", body)
+          put("fallbackDate", dateStr)
+          put("fallbackTime", timeStr)
+          put("autoSave", true)
+        }
+        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+          writer.write(payload.toString())
+        }
+        conn.responseCode
+      } catch (_: Exception) {
+      } finally {
+        conn?.disconnect()
+        pending.finish()
+      }
+    }
+  }
 }
 `;
 }
@@ -225,6 +326,26 @@ module.exports = function withAndroidSms(config) {
     }
 
     const app = manifest.application?.[0];
+    if (app) {
+      app.receiver = app.receiver || [];
+      const hasSmsReceiver = app.receiver.some((r) => r.$?.['android:name'] === '.FinleySmsReceiver');
+      if (!hasSmsReceiver) {
+        app.receiver.push({
+          $: {
+            'android:name': '.FinleySmsReceiver',
+            'android:enabled': 'true',
+            'android:exported': 'true',
+            'android:permission': 'android.permission.BROADCAST_SMS',
+          },
+          'intent-filter': [
+            {
+              $: { 'android:priority': '999' },
+              action: [{ $: { 'android:name': 'android.provider.Telephony.SMS_RECEIVED' } }],
+            },
+          ],
+        });
+      }
+    }
     const mainActivity = app?.activity?.find((a) => a.$?.['android:name'] === '.MainActivity');
     if (mainActivity) {
       mainActivity['intent-filter'] = mainActivity['intent-filter'] || [];
@@ -250,12 +371,13 @@ module.exports = function withAndroidSms(config) {
       fs.mkdirSync(javaDir, { recursive: true });
       fs.writeFileSync(path.join(javaDir, 'FinleySmsModule.kt'), smsModuleSource(pkg));
       fs.writeFileSync(path.join(javaDir, 'FinleySmsPackage.kt'), smsPackageSource(pkg));
+      fs.writeFileSync(path.join(javaDir, 'FinleySmsReceiver.kt'), smsReceiverSource(pkg));
 
       const proguardPath = path.join(cfg.modRequest.platformProjectRoot, 'app', 'proguard-rules.pro');
       if (fs.existsSync(proguardPath)) {
         const currentRules = fs.readFileSync(proguardPath, 'utf8');
-        const keepBlock = `\n# FinleySms native bridge\n-keep class ${pkg}.FinleySmsModule { *; }\n-keep class ${pkg}.FinleySmsPackage { *; }\n`;
-        if (!currentRules.includes(`${pkg}.FinleySmsModule`)) {
+        const keepBlock = `\n# FinleySms native bridge\n-keep class ${pkg}.FinleySmsModule { *; }\n-keep class ${pkg}.FinleySmsPackage { *; }\n-keep class ${pkg}.FinleySmsReceiver { *; }\n`;
+        if (!currentRules.includes(`${pkg}.FinleySmsReceiver`)) {
           fs.writeFileSync(proguardPath, `${currentRules}${keepBlock}`);
         }
       }

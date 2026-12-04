@@ -62,6 +62,8 @@ export function setSession({ token, user }) {
   if (Platform.OS === 'android' && FinleySms?.setSessionJson) {
     try {
       FinleySms.setSessionJson(serialized);
+      const apiUrl = (process.env.EXPO_PUBLIC_API_URL || 'https://expense-tracker-wu45.onrender.com').replace(/\/$/, '');
+      FinleySms.setApiUrl?.(apiUrl);
     } catch {
       // ignore native storage error
     }

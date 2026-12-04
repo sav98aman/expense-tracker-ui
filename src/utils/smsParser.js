@@ -86,12 +86,22 @@ function detectMode(text) {
 }
 
 function simpleHash(str) {
-  let h = 2166136261;
+  let h1 = 2166136261;
+  let h2 = 33554467;
   for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h += (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24);
+    const ch = str.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 16777619);
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 16777619);
   }
-  return (h >>> 0).toString(16);
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export function buildSmsId(text) {
+  const utrMatch = text.match(/\b(?:utr|ref(?:\s*no)?|txn(?:\s*id)?)[:\s#-]*([A-Za-z0-9]{6,22})\b/i);
+  const basis = utrMatch ? `utr:${utrMatch[1].toLowerCase()}` : text.trim().toLowerCase().replace(/\s+/g, ' ');
+  return `sms_${simpleHash(basis)}`;
 }
 
 function escapeRegExp(s) {
@@ -156,8 +166,7 @@ export function parseBankSmsClient(rawText, categories = [], { fallbackDate, fal
     if (!subCategory) subCategory = 'Investment';
   }
 
-  const utr = text.match(/\b(?:utr|ref(?:\s*no)?|txn(?:\s*id)?)[:\s#-]*([A-Za-z0-9]{6,22})\b/i);
-  const id = `sms_${simpleHash(utr ? utr[1].toLowerCase() : text.toLowerCase())}`;
+  const id = buildSmsId(text);
   const txTime = extractTime(text, fallbackTime);
   const whyLabel = subCategory ? `${category} › ${subCategory}` : category;
 
