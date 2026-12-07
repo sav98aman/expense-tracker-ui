@@ -90,8 +90,10 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
           ts = msg.timestampMillis.toDouble()
         }
         val payload = Arguments.createMap()
+        val bodyStr = combinedBody.toString()
+        if (FinleySmsReceiver.markAndCheckDuplicate(bodyStr)) return
         payload.putString("address", sender)
-        payload.putString("body", combinedBody.toString())
+        payload.putString("body", bodyStr)
         payload.putDouble("dateMs", ts)
         reactCtx
           .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
@@ -108,13 +110,16 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
         reactCtx.registerReceiver(br, filter, broadcastPerm, null)
       }
       receiver = br
+      FinleySmsReceiver.isForegroundListening = true
     } catch (_: Exception) {
       receiver = null
+      FinleySmsReceiver.isForegroundListening = false
     }
   }
 
   @ReactMethod
   fun stopListening() {
+    FinleySmsReceiver.isForegroundListening = false
     receiver?.let {
       try {
         reactCtx.unregisterReceiver(it)
@@ -222,17 +227,36 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 class FinleySmsReceiver : BroadcastReceiver() {
   companion object {
+    @Volatile var isForegroundListening = false
+    private val recentBodies = ConcurrentHashMap<String, Long>()
     private val executor = Executors.newSingleThreadExecutor()
     private val DEBIT_RE = Regex("\\\\b(debited|spent|paid|sent|withdrawn|purchase|charged|txn of|trxn|payment of|deducted)\\\\b", RegexOption.IGNORE_CASE)
     private val IGNORE_RE = Regex("\\\\b(otp|one time password|verification code|do not share|will expire|avail(?:able)? bal(?:ance)? only|statement is ready|due date|emi reminder)\\\\b", RegexOption.IGNORE_CASE)
+
+    fun markAndCheckDuplicate(rawBody: String): Boolean {
+      val norm = rawBody.trim().lowercase().replace(Regex("\\\\s+"), " ")
+      if (norm.isEmpty()) return true
+      val now = System.currentTimeMillis()
+      val prev = recentBodies[norm]
+      if (prev != null && now - prev < 60_000L) return true
+      recentBodies[norm] = now
+      if (recentBodies.size > 50) {
+        for ((k, ts) in recentBodies) {
+          if (now - ts > 60_000L) recentBodies.remove(k)
+        }
+      }
+      return false
+    }
   }
 
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+    if (isForegroundListening) return
     val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
       || ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
     if (!hasPerm) return
@@ -250,6 +274,7 @@ class FinleySmsReceiver : BroadcastReceiver() {
     if (body.isEmpty()) return
     if (!DEBIT_RE.containsMatchIn(body)) return
     if (IGNORE_RE.containsMatchIn(body) && !DEBIT_RE.containsMatchIn(body)) return
+    if (markAndCheckDuplicate(body)) return
 
     val prefs = context.getSharedPreferences("finley_session_prefs", Context.MODE_PRIVATE)
     val sessionRaw = prefs.getString("session_v1", "") ?: ""

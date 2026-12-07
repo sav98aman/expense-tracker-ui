@@ -55,6 +55,9 @@ export default function App() {
   const [guideOpen, setGuideOpen] = useState(false);
   const syncedUidRef = useRef('');
   const seenSmsIdsRef = useRef(new Set());
+  const scanningRef = useRef(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
 
   const theme = getTheme(themeMode);
   const toggleTheme = () => setThemeMode((m) => (m === 'light' ? 'dark' : 'light'));
@@ -188,13 +191,15 @@ export default function App() {
 
   const runInboxScan = useCallback(
     async (prefix = '') => {
-      if (!data || !isNativeSmsSupported()) return { added: 0, scanned: 0 };
+      const currData = dataRef.current;
+      if (scanningRef.current || !currData || !isNativeSmsSupported()) return { added: 0, scanned: 0 };
+      scanningRef.current = true;
       try {
         const existingIds = seenSmsIdsRef.current;
-        for (const t of data.transactions) existingIds.add(t.id);
+        for (const t of currData.transactions) existingIds.add(t.id);
 
         const scan = await scanInboxAndAutoLog({
-          categories: data.categories,
+          categories: currData.categories,
           existingIds,
           saveTx: (tx) => api.addExpense(tx),
           onFinishBatch: () => loadBootstrap(monthKey),
@@ -216,20 +221,25 @@ export default function App() {
         const msg = err?.message || 'Could not scan SMS inbox.';
         setSmsStatusMsg(msg);
         return { added: 0, scanned: 0, error: msg };
+      } finally {
+        scanningRef.current = false;
       }
     },
-    [data, loadBootstrap, monthKey]
+    [loadBootstrap, monthKey]
   );
 
+  const hasData = Boolean(data);
   useEffect(() => {
-    if (!autoSmsEnabled || !data || !isNativeSmsSupported()) return;
+    if (!autoSmsEnabled || !hasData || !isNativeSmsSupported()) return;
+    const currData = dataRef.current;
+    if (!currData) return;
     const existingIds = seenSmsIdsRef.current;
-    for (const t of data.transactions) existingIds.add(t.id);
+    for (const t of currData.transactions) existingIds.add(t.id);
 
     runInboxScan();
 
     const unsubscribeSms = subscribeToIncomingSms({
-      categories: data.categories,
+      categories: currData.categories,
       existingIds,
       saveTx: (tx) => api.addExpense(tx),
       onAfterAdd: async (tx) => {
@@ -249,7 +259,7 @@ export default function App() {
       unsubscribeSms();
       appSub.remove();
     };
-  }, [autoSmsEnabled, data?.categories, loadBootstrap, monthKey, runInboxScan]);
+  }, [autoSmsEnabled, hasData, loadBootstrap, monthKey, runInboxScan]);
 
   const checkSharedSms = useCallback(async () => {
     if (!data || !isNativeSmsSupported()) return;
