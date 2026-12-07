@@ -3,29 +3,49 @@ import { getSessionToken } from './session';
 
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'https://expense-tracker-wu45.onrender.com').replace(/\/$/, '');
 
-async function request(path, options = {}) {
+async function request(path, options = {}, attempt = 0) {
   const user = auth?.currentUser;
   const token = user ? await user.getIdToken() : getSessionToken();
 
-  const res = await fetch(`${API_URL}${path}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {}),
-    },
-  });
+  try {
+    const res = await fetch(`${API_URL}${path}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(options.headers || {}),
+      },
+    });
 
-  const json = await res.json();
-  if (!res.ok || !json.ok) {
-    const err = new Error(json.error?.message || `Request failed (${res.status})`);
-    err.code = json.error?.code;
+    if ((res.status === 502 || res.status === 503) && attempt < 1) {
+      await new Promise((r) => setTimeout(r, 1500));
+      return request(path, options, attempt + 1);
+    }
+
+    const text = await res.text();
+    let json = {};
+    try {
+      json = text ? JSON.parse(text) : {};
+    } catch {
+      json = {};
+    }
+    if (!res.ok || !json.ok) {
+      const err = new Error(json.error?.message || `Server waking up (${res.status}) — please retry`);
+      err.code = json.error?.code;
+      throw err;
+    }
+    return json.data;
+  } catch (err) {
+    if (attempt < 1 && (!err?.code || err.name === 'TypeError')) {
+      await new Promise((r) => setTimeout(r, 1500));
+      return request(path, options, attempt + 1);
+    }
     throw err;
   }
-  return json.data;
 }
 
 export const api = {
+  warmUp: () => fetch(`${API_URL}/ping`).catch(() => {}),
   registerEmail: (payload) =>
     request('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
   loginEmail: (payload) =>

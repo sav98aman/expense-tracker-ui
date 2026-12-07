@@ -65,6 +65,10 @@ export default function App() {
   const activeUser = user || sessionUser;
 
   useEffect(() => {
+    api.warmUp();
+  }, []);
+
+  useEffect(() => {
     if (Platform.OS === 'web') return;
     hydrateSession()
       .then((s) => {
