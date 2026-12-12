@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { CHART_PALETTE, webCursor } from '../theme';
 import { formatMoney, getCurrencySymbol } from '../utils/format';
@@ -124,7 +124,9 @@ export function DonutChart({ items = [], settings, stealth, theme }) {
                     strokeLinecap="round"
                     opacity={isActive ? 1 : 0.26}
                     fill="none"
-                    onPress={() => onSelect(seg.idx)}
+                    {...(Platform.OS === 'web'
+                      ? { onClick: () => onSelect(seg.idx) }
+                      : { onPress: () => onSelect(seg.idx) })}
                   />
                 );
               })}
@@ -343,7 +345,6 @@ export function AreaTrendChart({
   const overallBreached = latestDefinedPt ? isPointBreached(latestDefinedPt.idx) : false;
   const totalLegendColor = overallBreached && breachColor ? breachColor : primaryColor;
   const denseSeries = data.length > 14;
-  const colHitW = data.length > 1 ? plotW / (data.length - 1) : plotW;
 
   return (
     <View>
@@ -439,7 +440,8 @@ export function AreaTrendChart({
         </View>
       ) : null}
 
-      <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
+      <View style={{ position: 'relative' }}>
+        <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
         <Defs>
           <LinearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0%" stopColor={totalLegendColor} stopOpacity="0.22" />
@@ -605,23 +607,32 @@ export function AreaTrendChart({
             </SvgText>
           ) : null
         )}
+      </Svg>
 
-        {/* Interactive Tap Columns Across Every Day / Point */}
+      {/* Native Pressable hit columns overlaid cleanly (avoids SVG responder warnings on React 19 Web) */}
+      <View
+        pointerEvents="box-none"
+        style={[
+          StyleSheet.absoluteFillObject,
+          {
+            flexDirection: 'row',
+            paddingLeft: showYAxis ? '10%' : '4.5%',
+            paddingRight: '5%',
+          },
+        ]}
+      >
         {p1All.map((pt) => (
-          <Rect
+          <Pressable
             key={`hit-${pt.idx}`}
-            x={Math.max(padLeft - 6, pt.x - colHitW / 2)}
-            y={padTop - 4}
-            width={Math.max(12, colHitW)}
-            height={plotH + 24}
-            fill="transparent"
             onPress={() => {
               Haptics.selectionAsync().catch(() => {});
               setSelectedIdx(pt.idx);
             }}
+            style={[{ flex: 1 }, webCursor]}
           />
         ))}
-      </Svg>
+      </View>
+      </View>
 
       {hasDaily ? (
         <View style={styles.seriesLegend}>
