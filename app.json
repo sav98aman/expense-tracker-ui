@@ -11,7 +11,7 @@
       "resizeMode": "contain",
       "backgroundColor": "#0f172a"
     },
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.finley.tracker"
@@ -25,11 +25,14 @@
       },
       "permissions": [
         "android.permission.READ_SMS",
-        "android.permission.RECEIVE_SMS"
+        "android.permission.RECEIVE_SMS",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
     "plugins": [
+      "expo-notifications",
       "./plugins/withAndroidSms",
+      "./plugins/withAndroidPush",
       "./plugins/withPlayStoreSigning"
     ],
     "extra": {

@@ -1,7 +1,17 @@
+import { ENV_CONFIG } from '../config/env';
+
+export function getCurrencySymbol(currency = ENV_CONFIG.defaultCurrency) {
+  const match = (ENV_CONFIG.supportedCurrencies || []).find(
+    (c) => c.code === String(currency || '').toUpperCase()
+  );
+  return match?.symbol || currency || ENV_CONFIG.defaultCurrency;
+}
+
 export function formatMoney(amount, settings = {}, stealth = false) {
   if (stealth) return '•••••';
-  const currency = settings.Currency || 'INR';
-  const locale = settings.Locale || (currency === 'INR' ? 'en-IN' : 'en-US');
+  const currency = settings.Currency || ENV_CONFIG.defaultCurrency;
+  const locale =
+    settings.Locale || (currency === 'INR' ? 'en-IN' : ENV_CONFIG.defaultLocale || 'en-US');
   try {
     return new Intl.NumberFormat(locale, {
       style: 'currency',
@@ -30,6 +40,23 @@ export function shiftMonth(monthKey, delta) {
 export function formatMonthLabel(monthKey) {
   const [y, m] = monthKey.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+}
+
+export function getShortMonthName(monthKey) {
+  const [y, m] = String(monthKey || '').split('-').map(Number);
+  if (!Number.isInteger(y) || !Number.isInteger(m) || m < 1 || m > 12) {
+    return new Date().toLocaleDateString('en-US', { month: 'short' });
+  }
+  return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short' });
+}
+
+export function getDaysInMonth(monthKey) {
+  const [y, m] = String(monthKey || '').split('-').map(Number);
+  if (!Number.isInteger(y) || !Number.isInteger(m) || m < 1 || m > 12) {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  }
+  return new Date(y, m, 0).getDate();
 }
 
 export function generateUuid() {

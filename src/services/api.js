@@ -1,14 +1,58 @@
+import { ENDPOINTS, buildApiUrl } from '../config/endpoints';
+import { ENV_CONFIG } from '../config/env';
 import { auth } from './firebase';
-import { getSessionToken } from './session';
+import {
+  clearSession,
+  getSessionToken,
+  notifyAuthExpired,
+  setSession,
+  updateSessionToken,
+} from './session';
 
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'https://expense-tracker-wu45.onrender.com').replace(/\/$/, '');
+export const APP_VERSION = ENV_CONFIG.appVersion;
+export const CLIENT_PLATFORM = ENV_CONFIG.clientPlatform;
+export const API_URL = ENV_CONFIG.apiUrl;
 
-async function request(path, options = {}, attempt = 0) {
+const PUBLIC_AUTH_ROUTES = new Set([
+  ENDPOINTS.AUTH.LOGIN,
+  ENDPOINTS.AUTH.REGISTER,
+  ENDPOINTS.AUTH.REFRESH,
+]);
+
+async function tryRecoverSession(path, user) {
+  if (PUBLIC_AUTH_ROUTES.has(path)) return false;
+  try {
+    if (user) {
+      await user.getIdToken(true);
+      return true;
+    }
+    const curToken = getSessionToken();
+    if (!curToken) return false;
+    const res = await fetch(buildApiUrl(ENDPOINTS.AUTH.REFRESH), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${curToken}`,
+      },
+    });
+    const text = await res.text();
+    const json = text ? JSON.parse(text) : {};
+    if (res.ok && json.ok && json.data?.token) {
+      setSession({ token: json.data.token, user: json.data.user });
+      return true;
+    }
+  } catch {
+    // fallback to clearing expired session
+  }
+  return false;
+}
+
+async function request(path, options = {}, attempt = 0, retriedAuth = false) {
   const user = auth?.currentUser;
   const token = user ? await user.getIdToken() : getSessionToken();
 
   try {
-    const res = await fetch(`${API_URL}${path}`, {
+    const res = await fetch(buildApiUrl(path), {
       ...options,
       headers: {
         'Content-Type': 'application/json',
@@ -19,7 +63,7 @@ async function request(path, options = {}, attempt = 0) {
 
     if ((res.status === 502 || res.status === 503) && attempt < 1) {
       await new Promise((r) => setTimeout(r, 1500));
-      return request(path, options, attempt + 1);
+      return request(path, options, attempt + 1, retriedAuth);
     }
 
     const text = await res.text();
@@ -29,59 +73,142 @@ async function request(path, options = {}, attempt = 0) {
     } catch {
       json = {};
     }
+
+    if (res.status === 401 && !PUBLIC_AUTH_ROUTES.has(path)) {
+      if (!retriedAuth && json.error?.code !== 'TOKEN_REVOKED') {
+        const recovered = await tryRecoverSession(path, user);
+        if (recovered) {
+          return request(path, options, attempt, true);
+        }
+      }
+      clearSession();
+      notifyAuthExpired();
+    }
+
     if (!res.ok || !json.ok) {
-      const err = new Error(json.error?.message || `Server waking up (${res.status}) — please retry`);
+      const err = new Error(json.error?.message || `Server unavailable (${res.status}) — please retry`);
       err.code = json.error?.code;
+      err.details = json.error?.details || null;
       throw err;
     }
     return json.data;
   } catch (err) {
     if (attempt < 1 && (!err?.code || err.name === 'TypeError')) {
       await new Promise((r) => setTimeout(r, 1500));
-      return request(path, options, attempt + 1);
+      return request(path, options, attempt + 1, retriedAuth);
     }
     throw err;
   }
 }
 
 export const api = {
-  warmUp: () => fetch(`${API_URL}/ping`).catch(() => {}),
+  warmUp: () => fetch(buildApiUrl(ENDPOINTS.HEALTH.PING)).catch(() => {}),
   registerEmail: (payload) =>
-    request('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
+    request(ENDPOINTS.AUTH.REGISTER, { method: 'POST', body: JSON.stringify(payload) }),
   loginEmail: (payload) =>
-    request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
-  changePassword: (payload) =>
-    request('/api/auth/change-password', { method: 'POST', body: JSON.stringify(payload) }),
+    request(ENDPOINTS.AUTH.LOGIN, { method: 'POST', body: JSON.stringify(payload) }),
+  changePassword: async (payload) => {
+    const data = await request(ENDPOINTS.AUTH.CHANGE_PASSWORD, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (data?.token) updateSessionToken(data.token);
+    return data;
+  },
+  refreshSession: async () => {
+    const data = await request(ENDPOINTS.AUTH.REFRESH, { method: 'POST' });
+    if (data?.token) setSession({ token: data.token, user: data.user });
+    return data;
+  },
+  logoutAll: () => request(ENDPOINTS.AUTH.LOGOUT_ALL, { method: 'POST' }).catch(() => {}),
   syncSession: (meta = {}) =>
-    request('/api/auth/session', { method: 'POST', body: JSON.stringify(meta) }),
-  bootstrap: (month) => request(`/api/bootstrap?month=${encodeURIComponent(month)}`),
-  analytics: (month) => request(`/api/analytics?month=${encodeURIComponent(month)}`),
+    request(ENDPOINTS.AUTH.SESSION, { method: 'POST', body: JSON.stringify(meta) }),
+  bootstrap: (month) =>
+    request(ENDPOINTS.FINANCE.BOOTSTRAP(month, CLIENT_PLATFORM, APP_VERSION)),
+  checkAppVersion: (seed = '') =>
+    request(ENDPOINTS.APP.VERSION_CHECK(CLIENT_PLATFORM, APP_VERSION, seed)),
+  analytics: (month) => request(ENDPOINTS.FINANCE.ANALYTICS(month)),
   addExpense: (payload) =>
-    request('/api/expenses', { method: 'POST', body: JSON.stringify(payload) }),
+    request(ENDPOINTS.FINANCE.EXPENSES, { method: 'POST', body: JSON.stringify(payload) }),
   updateExpense: (id, payload) =>
-    request(`/api/expenses/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
-  deleteExpense: (id) => request(`/api/expenses/${id}`, { method: 'DELETE' }),
-  restoreExpense: (id) => request(`/api/expenses/${id}/restore`, { method: 'POST' }),
+    request(ENDPOINTS.FINANCE.EXPENSE_BY_ID(id), { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteExpense: (id) => request(ENDPOINTS.FINANCE.EXPENSE_BY_ID(id), { method: 'DELETE' }),
+  restoreExpense: (id) => request(ENDPOINTS.FINANCE.EXPENSE_RESTORE(id), { method: 'POST' }),
   saveSettings: (patch) =>
-    request('/api/settings', { method: 'PATCH', body: JSON.stringify(patch) }),
+    request(ENDPOINTS.FINANCE.SETTINGS, { method: 'PATCH', body: JSON.stringify(patch) }),
   saveCategory: (cat) =>
-    request('/api/categories', { method: 'POST', body: JSON.stringify(cat) }),
+    request(ENDPOINTS.FINANCE.CATEGORIES, { method: 'POST', body: JSON.stringify(cat) }),
   savePaymentMethod: (pm) =>
-    request('/api/payment-methods', { method: 'POST', body: JSON.stringify(pm) }),
+    request(ENDPOINTS.FINANCE.PAYMENT_METHODS, { method: 'POST', body: JSON.stringify(pm) }),
   parseSms: (messages, autoSave = true) =>
-    request('/api/sms/parse', { method: 'POST', body: JSON.stringify({ messages, autoSave }) }),
+    request(ENDPOINTS.FINANCE.SMS_PARSE, {
+      method: 'POST',
+      body: JSON.stringify({ messages, autoSave }),
+    }),
+
+  // Plans, Membership & Recurring Bills
+  getPlans: () => request(ENDPOINTS.SUBSCRIPTIONS.PLANS),
+  getPlanByCode: (code) => request(ENDPOINTS.SUBSCRIPTIONS.PLAN_BY_CODE(code)),
+  getSubscription: () => request(ENDPOINTS.SUBSCRIPTIONS.OVERVIEW),
+  startProTrial: () => request(ENDPOINTS.SUBSCRIPTIONS.TRIAL, { method: 'POST' }),
+  createSubscriptionCheckout: (payload) =>
+    request(ENDPOINTS.SUBSCRIPTIONS.CHECKOUT, { method: 'POST', body: JSON.stringify(payload) }),
+  verifySubscriptionCheckout: (payload) =>
+    request(ENDPOINTS.SUBSCRIPTIONS.VERIFY, { method: 'POST', body: JSON.stringify(payload) }),
+  cancelSubscription: () => request(ENDPOINTS.SUBSCRIPTIONS.CANCEL, { method: 'POST' }),
+  getRecurringSubscriptions: () => request(ENDPOINTS.SUBSCRIPTIONS.RECURRING),
+  saveRecurringSubscription: (payload) =>
+    request(ENDPOINTS.SUBSCRIPTIONS.RECURRING, { method: 'POST', body: JSON.stringify(payload) }),
+  updateRecurringSubscription: (id, patch) =>
+    request(ENDPOINTS.SUBSCRIPTIONS.RECURRING_BY_ID(id), {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  deleteRecurringSubscription: (id) =>
+    request(ENDPOINTS.SUBSCRIPTIONS.RECURRING_BY_ID(id), { method: 'DELETE' }),
+  logRecurringNow: (id) =>
+    request(ENDPOINTS.SUBSCRIPTIONS.RECURRING_LOG_NOW(id), { method: 'POST' }),
+
+  // Firebase Push Notifications (FCM token & user preferences)
+  registerPushToken: (payload) =>
+    request(ENDPOINTS.NOTIFICATIONS.TOKEN, { method: 'POST', body: JSON.stringify(payload) }),
+  unregisterPushToken: (token) =>
+    request(ENDPOINTS.NOTIFICATIONS.TOKEN, {
+      method: 'DELETE',
+      body: JSON.stringify({ token: token || '' }),
+    }),
+  getNotificationPreferences: () => request(ENDPOINTS.NOTIFICATIONS.PREFERENCES),
+  saveNotificationPreferences: (patch) =>
+    request(ENDPOINTS.NOTIFICATIONS.PREFERENCES, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
 
   // Admin role-only APIs
-  adminOverview: () => request('/api/admin/overview'),
+  adminOverview: (page = 0, size = 50) => request(ENDPOINTS.ADMIN.OVERVIEW(page, size)),
   adminSetUserRole: (uid, role) =>
-    request(`/api/admin/users/${encodeURIComponent(uid)}/role`, {
-      method: 'PATCH',
-      body: JSON.stringify({ role }),
-    }),
+    request(ENDPOINTS.ADMIN.USER_ROLE(uid), { method: 'PATCH', body: JSON.stringify({ role }) }),
   adminSetUserStatus: (uid, isActive) =>
-    request(`/api/admin/users/${encodeURIComponent(uid)}/status`, {
+    request(ENDPOINTS.ADMIN.USER_STATUS(uid), {
       method: 'PATCH',
       body: JSON.stringify({ isActive }),
     }),
-  adminUserRecords: (uid) => request(`/api/admin/users/${encodeURIComponent(uid)}/records`),
+  adminUserRecords: (uid) => request(ENDPOINTS.ADMIN.USER_RECORDS(uid)),
+  adminSetUserSubscription: (uid, payload) =>
+    request(ENDPOINTS.ADMIN.USER_SUBSCRIPTION(uid), {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  adminListPlans: () => request(ENDPOINTS.ADMIN.PLANS),
+  adminUpsertPlan: (code, payload) =>
+    request(ENDPOINTS.ADMIN.PLAN_BY_CODE(code), {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  adminListAppVersions: () => request(ENDPOINTS.ADMIN.APP_VERSION),
+  adminUpsertAppVersion: (payload) =>
+    request(ENDPOINTS.ADMIN.APP_VERSION, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 };

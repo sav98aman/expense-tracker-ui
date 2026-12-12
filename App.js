@@ -1,13 +1,35 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Linking,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { api } from './src/services/api';
+import { ENV_CONFIG } from './src/config/env';
+import { APP_VERSION, api } from './src/services/api';
 import { auth, isFirebaseConfigured } from './src/services/firebase';
-import { clearSession, getSessionUser, hydrateSession } from './src/services/session';
+import {
+  clearSession,
+  getSessionToken,
+  getSessionUser,
+  hydrateSession,
+  subscribeAuthExpired,
+} from './src/services/session';
+import {
+  registerAndroidFcmDevice,
+  subscribeToFcmEvents,
+  unregisterCurrentPushToken,
+} from './src/services/pushNotifications';
 import {
   checkSmsPermissionGranted,
   consumeSharedSmsText,
@@ -18,8 +40,9 @@ import {
   scanInboxAndAutoLog,
   subscribeToIncomingSms,
 } from './src/services/smsAutoReader';
-import { getTheme } from './src/theme';
-import { shiftMonth } from './src/utils/format';
+import { getTheme, useResponsive, webCursor } from './src/theme';
+import { checkRouteAccess } from './src/utils/planAccess';
+import { shiftMonth, todayIsoDate } from './src/utils/format';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { AddScreen } from './src/screens/AddScreen';
@@ -28,12 +51,18 @@ import { InsightsScreen } from './src/screens/InsightsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { AdminScreen } from './src/screens/AdminScreen';
 import { UserGuideModal } from './src/components/UserGuideModal';
+import { SubscriptionsHubModal } from './src/components/SubscriptionsHubModal';
+import { OnboardingModal } from './src/components/OnboardingModal';
+import { AppShell } from './src/components/ui/AppShell';
+import { FinleyLogo } from './src/components/ui/FinleyLogo';
+import { SplashScreen } from './src/components/ui/SplashScreen';
+import { AppButton } from './src/components/ui/AppPrimitives';
 
 const BASE_TABS = [
   { key: 'home', label: 'Home', icon: 'home-outline', activeIcon: 'home' },
-  { key: 'expenses', label: 'Ledger', icon: 'receipt-outline', activeIcon: 'receipt' },
+  { key: 'expenses', label: 'History', icon: 'receipt-outline', activeIcon: 'receipt' },
   { key: 'add', label: 'Add', icon: 'add', activeIcon: 'add' },
-  { key: 'insights', label: 'Analytics', icon: 'pie-chart-outline', activeIcon: 'pie-chart' },
+  { key: 'insights', label: 'Insights', icon: 'pie-chart-outline', activeIcon: 'pie-chart' },
   { key: 'settings', label: 'Settings', icon: 'settings-outline', activeIcon: 'settings' },
 ];
 
@@ -41,9 +70,8 @@ export default function App() {
   const [user, setUser] = useState(isFirebaseConfigured ? undefined : null);
   const [sessionUser, setSessionUser] = useState(() => getSessionUser());
   const [sessionLoaded, setSessionLoaded] = useState(Platform.OS === 'web');
-  const [themeMode, setThemeMode] = useState('light');
   const [tab, setTab] = useState('home');
-  const [monthKey, setMonthKey] = useState(() => new Date().toISOString().slice(0, 7));
+  const [monthKey, setMonthKey] = useState(() => todayIsoDate().slice(0, 7));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -53,19 +81,45 @@ export default function App() {
   const [smsStatusMsg, setSmsStatusMsg] = useState('');
   const [smsToast, setSmsToast] = useState('');
   const [guideOpen, setGuideOpen] = useState(false);
+  const [subsModalTab, setSubsModalTab] = useState(null);
+  const [upgradeGateNotice, setUpgradeGateNotice] = useState(null);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [onboardingDismissedForUid, setOnboardingDismissedForUid] = useState('');
+  const [softUpdateDismissed, setSoftUpdateDismissed] = useState(false);
+  const [startupUpdate, setStartupUpdate] = useState(null);
+  const [splashReady, setSplashReady] = useState(false);
+  const [pushStatus, setPushStatus] = useState(null);
   const syncedUidRef = useRef('');
   const seenSmsIdsRef = useRef(new Set());
   const scanningRef = useRef(false);
   const dataRef = useRef(data);
   dataRef.current = data;
 
-  const theme = getTheme(themeMode);
-  const toggleTheme = () => setThemeMode((m) => (m === 'light' ? 'dark' : 'light'));
+  const { isWide } = useResponsive();
+  const theme = getTheme();
 
   const activeUser = user || sessionUser;
 
   useEffect(() => {
+    return subscribeAuthExpired(() => {
+      syncedUidRef.current = '';
+      setSessionUser(null);
+      setData(null);
+      setError('');
+      if (auth?.currentUser) signOut(auth).catch(() => {});
+    });
+  }, []);
+
+  useEffect(() => {
     api.warmUp();
+    api
+      .checkAppVersion(getSessionUser()?.uid || '')
+      .then((res) => {
+        if (res) setStartupUpdate(res);
+      })
+      .catch(() => {});
+    const t = setTimeout(() => setSplashReady(true), ENV_CONFIG.timings.minSplashMs);
+    return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {
@@ -101,16 +155,55 @@ export default function App() {
       if (auth?.currentUser && syncedUidRef.current !== auth.currentUser.uid) {
         syncedUidRef.current = auth.currentUser.uid;
         await api.syncSession({ platform: Platform.OS });
+      } else if (!auth?.currentUser && getSessionToken() && !syncedUidRef.current) {
+        syncedUidRef.current = getSessionUser()?.uid || 'session';
+        await api.refreshSession().catch(() => {});
       }
       const res = await api.bootstrap(targetMonth);
       setData(res);
+      return res;
     } catch (err) {
+      if (err?.code === 'PLAN_UPGRADE_REQUIRED') {
+        const currentMonth = todayIsoDate().slice(0, 7);
+        setUpgradeGateNotice({
+          title: err?.details?.title || 'Upgrade Plan Required',
+          message: err.message,
+          pendingMonthKey: targetMonth,
+        });
+        setSubsModalTab('membership');
+        if (!dataRef.current && targetMonth !== currentMonth) {
+          setMonthKey(currentMonth);
+        }
+        return null;
+      }
       syncedUidRef.current = '';
       setError(err.message || 'Could not sync with PostgreSQL backend');
+      return null;
     } finally {
       setLoading(false);
     }
   }, [monthKey]);
+
+  const handleChangeMonth = useCallback(
+    (delta) => {
+      const nextMonth = shiftMonth(monthKey, delta);
+      const access = checkRouteAccess(dataRef.current?.subscription, 'month:past', {
+        monthKey: nextMonth,
+      });
+      if (!access.allowed) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        setUpgradeGateNotice({
+          title: access.title || 'Upgrade Plan Required',
+          message: access.message,
+          pendingMonthKey: nextMonth,
+        });
+        setSubsModalTab('membership');
+        return;
+      }
+      setMonthKey(nextMonth);
+    },
+    [monthKey]
+  );
 
   useEffect(() => {
     if (activeUser) loadBootstrap(monthKey);
@@ -154,6 +247,19 @@ export default function App() {
     const id = undoId;
     setUndoId('');
     await api.restoreExpense(id);
+    await loadBootstrap(monthKey);
+  }
+
+  async function handleCompleteOnboarding({ settingsPatch, categoryUpdates = [], newPaymentMethod }) {
+    await api.saveSettings(settingsPatch);
+    for (const cat of categoryUpdates) {
+      await api.saveCategory(cat);
+    }
+    if (newPaymentMethod) {
+      await api.savePaymentMethod(newPaymentMethod);
+    }
+    setOnboardingDismissedForUid(activeUser?.uid || 'done');
+    setOnboardingOpen(false);
     await loadBootstrap(monthKey);
   }
 
@@ -265,6 +371,46 @@ export default function App() {
     };
   }, [autoSmsEnabled, hasData, loadBootstrap, monthKey, runInboxScan]);
 
+  useEffect(() => {
+    if (!hasData) return;
+    let active = true;
+    registerAndroidFcmDevice({ requestPermissionIfPrompted: true })
+      .then((res) => {
+        if (active) setPushStatus(res);
+      })
+      .catch(() => {});
+
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        registerAndroidFcmDevice({ requestPermissionIfPrompted: false })
+          .then((res) => {
+            if (active) setPushStatus(res);
+          })
+          .catch(() => {});
+      }
+    });
+
+    const unsubscribeFcm = subscribeToFcmEvents({
+      onForegroundNotification: () => {
+        loadBootstrap(monthKey);
+      },
+      onNotificationTap: (payload) => {
+        const target = String(payload?.deepLink || '').trim().toLowerCase();
+        if (target === 'subscriptions') {
+          setSubsModalTab('recurring');
+        } else if (target === 'expenses' || target === 'insights' || target === 'home') {
+          setTab(target);
+        }
+      },
+    });
+
+    return () => {
+      active = false;
+      appSub.remove();
+      unsubscribeFcm();
+    };
+  }, [hasData, loadBootstrap, monthKey]);
+
   const checkSharedSms = useCallback(async () => {
     if (!data || !isNativeSmsSupported()) return;
     const sharedText = await consumeSharedSmsText();
@@ -362,19 +508,30 @@ export default function App() {
     await runInboxScan('Manual scan: ');
   }
 
-  function handleSignOut() {
+  async function handleSignOut() {
+    await unregisterCurrentPushToken();
+    if (getSessionToken()) {
+      api.logoutAll();
+    }
     clearSession();
     setSessionUser(null);
+    setData(null);
+    setPushStatus(null);
     syncedUidRef.current = '';
     if (auth?.currentUser) signOut(auth);
   }
 
-  if (!sessionLoaded || activeUser === undefined) {
+  const appUpdate = data?.appUpdate || startupUpdate;
+  const forceUpdateBlocked = Boolean(appUpdate?.updateRequired && appUpdate?.updateType === 'FORCE');
+
+  if (!splashReady || !sessionLoaded || activeUser === undefined) {
     return (
       <SafeAreaProvider>
-        <View style={[styles.center, { backgroundColor: theme.bg }]}>
-          <ActivityIndicator size="large" color={theme.emerald} />
-        </View>
+        <SplashScreen
+          theme={theme}
+          statusText="Checking updates & starting Finley..."
+          appUpdate={forceUpdateBlocked ? appUpdate : null}
+        />
       </SafeAreaProvider>
     );
   }
@@ -382,36 +539,124 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
-        <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
-        {!activeUser ? (
-          <LoginScreen theme={theme} onToggleTheme={toggleTheme} onSessionLogin={(u) => setSessionUser(u)} />
-        ) : !data && loading ? (
-          <View style={[styles.center, { backgroundColor: theme.bg }]}>
-            <ActivityIndicator size="large" color={theme.emerald} />
-            <Text style={[styles.syncText, { color: theme.textMuted }]}>Syncing user &amp; records with PostgreSQL...</Text>
-          </View>
-        ) : error && !data ? (
-          <View style={[styles.center, { backgroundColor: theme.bg }]}>
-            <Text style={[styles.errText, { color: theme.rose }]}>{error}</Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Pressable style={[styles.retryBtn, { backgroundColor: theme.heroBg }]} onPress={() => loadBootstrap(monthKey)}>
-                <Text style={styles.retryText}>Retry</Text>
-              </Pressable>
-              <Pressable style={[styles.retryBtn, { backgroundColor: theme.rose }]} onPress={handleSignOut}>
-                <Text style={styles.retryText}>Sign Out</Text>
-              </Pressable>
+        <StatusBar style="dark" />
+        {forceUpdateBlocked ? (
+          <SplashScreen theme={theme} appUpdate={appUpdate} />
+        ) : !activeUser ? (
+          <LoginScreen theme={theme} onSessionLogin={(u) => setSessionUser(u)} />
+        ) : !data && error ? (
+          <View style={styles.center}>
+            <View
+              style={[
+                styles.errorCard,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+                theme.shadowStrong,
+              ]}
+            >
+              <Ionicons name="cloud-offline-outline" size={30} color={theme.rose} />
+              <Text style={[styles.syncText, { color: theme.text }]}>Unable to load workspace</Text>
+              <Text style={[styles.errText, { color: theme.textMuted }]}>{error}</Text>
+              <View style={{ flexDirection: 'row', gap: 10, width: '100%' }}>
+                <AppButton
+                  title="Retry"
+                  icon="refresh"
+                  onPress={() => loadBootstrap(monthKey)}
+                  theme={theme}
+                  style={{ flex: 1 }}
+                />
+                <AppButton
+                  title="Sign Out"
+                  variant="dangerSoft"
+                  onPress={handleSignOut}
+                  theme={theme}
+                  style={{ flex: 1 }}
+                />
+              </View>
             </View>
           </View>
-        ) : data ? (
-          <>
+        ) : !data ? (
+          <View style={styles.center}>
+            <View
+              style={[
+                styles.errorCard,
+                { backgroundColor: theme.surface, borderColor: theme.border, maxWidth: 340 },
+                theme.shadow,
+              ]}
+            >
+              <FinleyLogo size={48} />
+              <ActivityIndicator size="small" color={theme.primary} style={{ marginTop: 16 }} />
+              <Text style={[styles.syncText, { color: theme.text }]}>Opening your workspace</Text>
+              <Text style={[styles.errText, { color: theme.textMuted, marginBottom: 0 }]}>
+                Loading budgets, categories &amp; transactions...
+              </Text>
+            </View>
+          </View>
+        ) : (
+          <AppShell
+            theme={theme}
+            tab={tab}
+            tabs={tabs}
+            onSelectTab={setTab}
+            user={activeUser}
+            dbUser={data.user}
+            subscription={data.subscription}
+            monthKey={monthKey}
+            onChangeMonth={handleChangeMonth}
+            stealth={stealth}
+            onToggleStealth={() => setStealth((s) => !s)}
+            refreshing={loading}
+            onRefresh={() => loadBootstrap(monthKey)}
+            onOpenSubscriptions={(tabName = 'recurring') => {
+              setUpgradeGateNotice(null);
+              setSubsModalTab(tabName);
+            }}
+            onOpenGuide={() => setGuideOpen(true)}
+            onSignOut={handleSignOut}
+          >
+            {appUpdate?.updateRequired && appUpdate?.updateType === 'SOFT' && !softUpdateDismissed ? (
+              <View
+                style={{
+                  backgroundColor: theme.primarySoft,
+                  borderBottomWidth: 1,
+                  borderBottomColor: `${theme.primary}30`,
+                  paddingHorizontal: 16,
+                  paddingVertical: 10,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: theme.primary }}>
+                    {appUpdate.title || 'Update Available'} (v{appUpdate.latestVersion})
+                  </Text>
+                  <Text style={{ fontSize: 11, color: theme.textMuted }} numberOfLines={1}>
+                    {appUpdate.message}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  {appUpdate.storeUrl ? (
+                    <AppButton
+                      title="Update"
+                      size="sm"
+                      onPress={() => Linking.openURL(appUpdate.storeUrl).catch(() => {})}
+                      theme={theme}
+                    />
+                  ) : null}
+                  <Pressable onPress={() => setSoftUpdateDismissed(true)} hitSlop={8} style={webCursor}>
+                    <Ionicons name="close" size={18} color={theme.textMuted} />
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
             <View style={{ flex: 1 }}>
               {tab === 'home' && (
                 <HomeScreen
                   theme={theme}
-                  onToggleTheme={toggleTheme}
                   data={data}
                   monthKey={monthKey}
-                  onChangeMonth={(d) => setMonthKey((m) => shiftMonth(m, d))}
+                  onChangeMonth={handleChangeMonth}
                   stealth={stealth}
                   onToggleStealth={() => setStealth((s) => !s)}
                   refreshing={loading}
@@ -419,11 +664,13 @@ export default function App() {
                   onOpenAdd={() => setTab('add')}
                   onOpenLedger={() => setTab('expenses')}
                   onOpenInsights={() => setTab('insights')}
+                  onOpenQuickSetup={() => setOnboardingOpen(true)}
                   autoSmsEnabled={autoSmsEnabled}
                   onEnableAutoSms={handleEnableAutoSms}
                   onScanSmsNow={handleScanSmsNow}
                   onReadClipboardSms={handleReadClipboardSms}
                   onOpenGuide={() => setGuideOpen(true)}
+                  onOpenSubscriptions={(tabName = 'recurring') => setSubsModalTab(tabName)}
                 />
               )}
               {tab === 'expenses' && (
@@ -457,13 +704,15 @@ export default function App() {
                   settings={data.settings}
                   stealth={stealth}
                   fullData={data}
+                  onOpenMembership={() => {
+                    setUpgradeGateNotice(null);
+                    setSubsModalTab('membership');
+                  }}
                 />
               )}
               {tab === 'settings' && (
                 <SettingsScreen
                   theme={theme}
-                  themeMode={themeMode}
-                  onSetThemeMode={setThemeMode}
                   user={activeUser}
                   dbUser={data.user}
                   settings={data.settings}
@@ -475,12 +724,27 @@ export default function App() {
                   onSavePaymentMethod={handleSavePaymentMethod}
                   onChangePassword={(payload) => api.changePassword(payload)}
                   onSignOut={handleSignOut}
+                  onOpenQuickSetup={() => setOnboardingOpen(true)}
                   autoSmsEnabled={autoSmsEnabled}
                   smsStatusMsg={smsStatusMsg}
                   onEnableAutoSms={handleEnableAutoSms}
                   onScanSmsNow={handleScanSmsNow}
                   onReadClipboardSms={handleReadClipboardSms}
                   onOpenGuide={() => setGuideOpen(true)}
+                  subscription={data.subscription}
+                  recurringSummary={data.recurringSummary}
+                  onOpenSubscriptions={(tabName = 'membership') => setSubsModalTab(tabName)}
+                  pushStatus={pushStatus}
+                  onEnablePush={async () => {
+                    const res = await registerAndroidFcmDevice({ requestPermissionIfPrompted: true });
+                    setPushStatus(res);
+                    return res;
+                  }}
+                  onRefreshPushStatus={async () => {
+                    const res = await registerAndroidFcmDevice({ requestPermissionIfPrompted: false });
+                    setPushStatus(res);
+                    return res;
+                  }}
                 />
               )}
               {tab === 'admin' && isAdmin && (
@@ -494,6 +758,54 @@ export default function App() {
               theme={theme}
               autoSmsEnabled={autoSmsEnabled}
               onEnableAutoSms={handleEnableAutoSms}
+              onNavigate={(target) => {
+                if (target === 'subscriptions') setSubsModalTab('recurring');
+                else setTab(target);
+              }}
+            />
+
+            <SubscriptionsHubModal
+              visible={Boolean(subsModalTab)}
+              initialTab={subsModalTab || 'recurring'}
+              gateNotice={upgradeGateNotice}
+              onClose={() => {
+                setUpgradeGateNotice(null);
+                setSubsModalTab(null);
+              }}
+              theme={theme}
+              data={data}
+              onRefreshBootstrap={async () => {
+                const pending = upgradeGateNotice?.pendingMonthKey;
+                const refreshed = await loadBootstrap(monthKey);
+                if (pending && refreshed?.subscription) {
+                  const access = checkRouteAccess(refreshed.subscription, 'month:past', {
+                    monthKey: pending,
+                  });
+                  if (access.allowed) {
+                    setUpgradeGateNotice(null);
+                    setMonthKey(pending);
+                  }
+                }
+              }}
+            />
+
+            <OnboardingModal
+              visible={Boolean(
+                onboardingOpen ||
+                  (data &&
+                    activeUser?.uid &&
+                    !data.user?.quickSetupDone &&
+                    Number(data.settings?.MonthlySalary || 0) <= 0 &&
+                    onboardingDismissedForUid !== activeUser.uid)
+              )}
+              theme={theme}
+              data={data}
+              onComplete={handleCompleteOnboarding}
+              onSkip={() => {
+                setOnboardingOpen(false);
+                setOnboardingDismissedForUid(activeUser?.uid || 'done');
+              }}
+              onEnableAutoSms={handleEnableAutoSms}
             />
 
             {smsToast ? (
@@ -502,81 +814,89 @@ export default function App() {
                   setSmsToast('');
                   setTab('expenses');
                 }}
-                style={[styles.undoBar, { backgroundColor: theme.emerald }]}
+                style={[styles.floatingToast, { backgroundColor: theme.emerald }, theme.shadowStrong, webCursor]}
               >
-                <Text style={styles.undoLabel}>{smsToast}</Text>
-                <Text style={[styles.undoAction, { color: '#fff' }]}>VIEW HISTORY</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                  <Ionicons name="sparkles" size={16} color="#fff" />
+                  <Text style={styles.undoLabel}>{smsToast}</Text>
+                </View>
+                <Text style={[styles.undoAction, { color: '#fff' }]}>VIEW LEDGER</Text>
               </Pressable>
             ) : null}
 
             {undoId ? (
-              <View style={[styles.undoBar, { backgroundColor: theme.heroBg }]}>
-                <Text style={styles.undoLabel}>Entry deleted</Text>
-                <Pressable onPress={handleUndoDelete}>
+              <View style={[styles.floatingToast, { backgroundColor: theme.text }, theme.shadowStrong]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Ionicons name="trash-outline" size={16} color={theme.bg} />
+                  <Text style={[styles.undoLabel, { color: theme.bg }]}>Entry removed</Text>
+                </View>
+                <Pressable onPress={handleUndoDelete} style={webCursor}>
                   <Text style={[styles.undoAction, { color: theme.emerald }]}>UNDO</Text>
                 </Pressable>
               </View>
             ) : null}
 
-            <View
-              style={[
-                styles.tabBar,
-                { backgroundColor: theme.surface, borderTopColor: theme.border },
-                theme.shadow,
-              ]}
-            >
-              {tabs.map((t) => {
-                const active = tab === t.key;
-                if (t.key === 'add') {
+            {!isWide ? (
+              <View
+                style={[
+                  styles.tabBar,
+                  { backgroundColor: theme.surface, borderTopColor: theme.border },
+                  theme.shadow,
+                ]}
+              >
+                {tabs.map((t) => {
+                  const active = tab === t.key;
+                  if (t.key === 'add') {
+                    return (
+                      <Pressable
+                        key={t.key}
+                        onPress={() => {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+                          setTab('add');
+                        }}
+                        style={styles.addWrap}
+                      >
+                        <View
+                          style={[
+                            styles.addCircle,
+                            { backgroundColor: theme.primary },
+                            theme.shadowStrong,
+                          ]}
+                        >
+                          <Ionicons name="add" size={28} color="#fff" />
+                        </View>
+                      </Pressable>
+                    );
+                  }
                   return (
                     <Pressable
                       key={t.key}
                       onPress={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-                        setTab('add');
+                        Haptics.selectionAsync().catch(() => {});
+                        setTab(t.key);
                       }}
-                      style={styles.addWrap}
+                      style={styles.tabItem}
                     >
-                      <View
+                      <Ionicons
+                        name={active ? t.activeIcon : t.icon}
+                        size={20}
+                        color={active ? theme.primary : theme.textSubtle}
+                      />
+                      <Text
                         style={[
-                          styles.addCircle,
-                          { backgroundColor: theme.primary },
-                          theme.shadow,
+                          styles.tabLabel,
+                          { color: active ? theme.primary : theme.textMuted, fontWeight: active ? '800' : '600' },
                         ]}
                       >
-                        <Ionicons name="add" size={28} color="#fff" />
-                      </View>
+                        {t.label}
+                      </Text>
                     </Pressable>
                   );
-                }
-                return (
-                  <Pressable
-                    key={t.key}
-                    onPress={() => {
-                      Haptics.selectionAsync().catch(() => {});
-                      setTab(t.key);
-                    }}
-                    style={styles.tabItem}
-                  >
-                    <Ionicons
-                      name={active ? t.activeIcon : t.icon}
-                      size={21}
-                      color={active ? theme.primary : theme.textSubtle}
-                    />
-                    <Text
-                      style={[
-                        styles.tabLabel,
-                        { color: active ? theme.primary : theme.textMuted, fontWeight: active ? '800' : '600' },
-                      ]}
-                    >
-                      {t.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
-        ) : null}
+                })}
+              </View>
+            ) : null}
+          </AppShell>
+        )}
       </SafeAreaView>
     </SafeAreaProvider>
   );
@@ -585,14 +905,42 @@ export default function App() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
-  syncText: { marginTop: 12, fontWeight: '600' },
-  errText: { textAlign: 'center', marginBottom: 12 },
-  retryBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 },
-  retryText: { color: '#fff', fontWeight: '700' },
-  undoBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 14 },
-  undoLabel: { color: '#fff', fontWeight: '600' },
-  undoAction: { fontWeight: '800' },
-  tabBar: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, paddingVertical: 8, paddingHorizontal: 6 },
+  splashIcon: {
+    width: 60,
+    height: 60,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  syncText: { marginTop: 14, fontWeight: '800', fontSize: 16 },
+  errorCard: {
+    width: '100%',
+    maxWidth: 420,
+    padding: 28,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  errText: { textAlign: 'center', marginTop: 6, marginBottom: 14, fontSize: 13, lineHeight: 19 },
+  floatingToast: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginHorizontal: 18,
+    marginBottom: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 14,
+  },
+  undoLabel: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  undoAction: { fontWeight: '900', fontSize: 12, letterSpacing: 0.4 },
+  tabBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+  },
   tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
   tabLabel: { fontSize: 10 },
   addWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', marginTop: -22 },

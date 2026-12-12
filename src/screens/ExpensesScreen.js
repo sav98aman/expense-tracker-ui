@@ -1,21 +1,53 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { formatMoney } from '../utils/format';
+import { RADII, useResponsive, webCursor } from '../theme';
+import {
+  AppButton,
+  Badge,
+  Card,
+  ConfirmModal,
+  EmptyState,
+  InputField,
+  StatTile,
+} from '../components/ui/AppPrimitives';
 
-export function ExpensesScreen({ theme, transactions, categories, paymentMethods = [], settings, stealth, onUpdate, onDelete }) {
+const FILTER_TABS = ['All', 'Expense', 'Investment', 'Auto SMS', 'Regret', 'Split'];
+const SORT_MODES = [
+  { key: 'date_desc', label: 'Newest' },
+  { key: 'amount_desc', label: 'Highest ₹' },
+  { key: 'amount_asc', label: 'Lowest ₹' },
+];
+
+export function ExpensesScreen({
+  theme,
+  transactions,
+  categories,
+  paymentMethods = [],
+  settings,
+  stealth,
+  onUpdate,
+  onDelete,
+}) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
   const [catFilter, setCatFilter] = useState('All');
+  const [sortBy, setSortBy] = useState('date_desc');
   const [editing, setEditing] = useState(null);
+  const [confirmDeleteTx, setConfirmDeleteTx] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+
   const [editAmount, setEditAmount] = useState('');
   const [editMerchant, setEditMerchant] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editCat, setEditCat] = useState('');
   const [editSubCat, setEditSubCat] = useState('');
   const [editMode, setEditMode] = useState('');
+
+  const { isDesktop, isWide, padX, gridGap } = useResponsive();
 
   const catCounts = useMemo(() => {
     const map = new Map();
@@ -25,10 +57,14 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
     return map;
   }, [transactions]);
 
+  const isSmsTx = (t) =>
+    String(t.id || '').startsWith('sms_') || String(t.description || '').startsWith('Auto SMS:');
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return transactions
       .filter((t) => {
+        if (typeFilter === 'Auto SMS') return isSmsTx(t);
         if (typeFilter === 'Regret') return t.moodTag === 'Regret';
         if (typeFilter === 'Split') return Number(t.myShareAmount ?? t.amount) < Number(t.amount);
         return typeFilter === 'All' ? true : t.type === typeFilter;
@@ -44,18 +80,28 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
           (t.paymentMode || '').toLowerCase().includes(q) ||
           (t.txTime || '').toLowerCase().includes(q)
       )
-      .sort((a, b) => b.date.localeCompare(a.date));
-  }, [transactions, search, typeFilter, catFilter]);
+      .sort((a, b) => {
+        if (sortBy === 'amount_desc') {
+          return Number(b.myShareAmount ?? b.amount) - Number(a.myShareAmount ?? a.amount);
+        }
+        if (sortBy === 'amount_asc') {
+          return Number(a.myShareAmount ?? a.amount) - Number(b.myShareAmount ?? b.amount);
+        }
+        return (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
+      });
+  }, [transactions, search, typeFilter, catFilter, sortBy]);
 
   const totals = useMemo(() => {
     let spent = 0;
     let invested = 0;
+    let smsCount = 0;
     for (const t of filtered) {
       const amt = Number(t.myShareAmount ?? t.amount);
       if (t.type === 'Investment') invested += amt;
       else spent += amt;
+      if (isSmsTx(t)) smsCount += 1;
     }
-    return { spent, invested, count: filtered.length };
+    return { spent, invested, smsCount, count: filtered.length };
   }, [filtered]);
 
   const grouped = useMemo(() => {
@@ -81,53 +127,111 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
 
   async function saveEdit() {
     if (!editing || !(Number(editAmount) > 0)) return;
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    await onUpdate(editing.id, {
-      amount: Number(editAmount),
-      myShareAmount: Number(editAmount),
-      merchant: editMerchant,
-      description: editDesc,
-      category: editCat,
-      subCategory: editSubCat,
-      paymentMode: editMode,
-      expectedUpdatedAt: editing.updatedAt,
-    });
-    setEditing(null);
+    setSavingEdit(true);
+    try {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      await onUpdate(editing.id, {
+        amount: Number(editAmount),
+        myShareAmount: Number(editAmount),
+        merchant: editMerchant,
+        description: editDesc,
+        category: editCat,
+        subCategory: editSubCat,
+        paymentMode: editMode,
+        expectedUpdatedAt: editing.updatedAt,
+      });
+      setEditing(null);
+    } finally {
+      setSavingEdit(false);
+    }
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.bg }]}>
-      <View style={styles.headerRow}>
-        <Text style={[styles.title, { color: theme.text }]}>Ledger</Text>
-        <Text style={[styles.countBadge, { color: theme.textMuted }]}>{totals.count} entries</Text>
+    <View style={[styles.container, { backgroundColor: theme.bg, paddingHorizontal: padX, paddingTop: isWide ? 20 : 12 }]}>
+      {/* Mobile Header Title */}
+      {!isWide ? (
+        <View style={styles.headerRow}>
+          <Text style={[styles.title, { color: theme.text }]}>History</Text>
+          <Badge label={`${totals.count} entries`} tone="neutral" theme={theme} />
+        </View>
+      ) : null}
+
+      {/* Top KPI Summary Strip */}
+      <View style={[styles.summaryRow, { gap: isWide ? 14 : 10, marginBottom: gridGap }]}>
+        <StatTile
+          label="FILTERED SPENT"
+          value={formatMoney(totals.spent, settings, stealth)}
+          hint={`${totals.count} matching records`}
+          icon="arrow-up-circle-outline"
+          toneColor={theme.rose}
+          theme={theme}
+        />
+        <StatTile
+          label="INVESTED"
+          value={formatMoney(totals.invested, settings, stealth)}
+          hint={totals.smsCount > 0 ? `${totals.smsCount} auto-captured via SMS` : 'Wealth allocation'}
+          icon="trending-up-outline"
+          toneColor={theme.emerald}
+          theme={theme}
+        />
+        {isWide ? (
+          <StatTile
+            label="NET OUTFLOW"
+            value={formatMoney(totals.spent + totals.invested, settings, stealth)}
+            hint="Combined tracked cashflow"
+            icon="wallet-outline"
+            toneColor={theme.primary}
+            theme={theme}
+          />
+        ) : null}
       </View>
 
-      <View style={styles.summaryRow}>
-        <View style={[styles.summaryPill, { backgroundColor: theme.roseSoft }]}>
-          <Text style={[styles.summaryLabel, { color: theme.rose }]}>SPENT</Text>
-          <Text style={[styles.summaryVal, { color: theme.rose }]}>{formatMoney(totals.spent, settings, stealth)}</Text>
-        </View>
-        <View style={[styles.summaryPill, { backgroundColor: theme.indigoSoft }]}>
-          <Text style={[styles.summaryLabel, { color: theme.indigo }]}>INVESTED</Text>
-          <Text style={[styles.summaryVal, { color: theme.indigo }]}>{formatMoney(totals.invested, settings, stealth)}</Text>
-        </View>
-      </View>
-
-      <View style={[styles.searchWrap, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <Ionicons name="search-outline" size={17} color={theme.textMuted} />
-        <TextInput
-          style={[styles.searchInput, { color: theme.text }]}
-          placeholder="Search category, note, UPI..."
-          placeholderTextColor={theme.textSubtle}
+      {/* Search + Sort Bar */}
+      <View style={[isWide ? styles.toolbarWide : undefined, { gap: 10, marginBottom: 10 }]}>
+        <InputField
+          placeholder="Search category, merchant (where), note (why), UPI..."
+          icon="search-outline"
           value={search}
           onChangeText={setSearch}
+          theme={theme}
+          style={isWide ? { flex: 1 } : { marginBottom: 8 }}
+          right={
+            search ? (
+              <Pressable onPress={() => setSearch('')} hitSlop={8} style={webCursor}>
+                <Ionicons name="close-circle" size={17} color={theme.textSubtle} />
+              </Pressable>
+            ) : null
+          }
         />
+        <View style={styles.sortRow}>
+          {SORT_MODES.map((m) => {
+            const active = sortBy === m.key;
+            return (
+              <Pressable
+                key={m.key}
+                onPress={() => setSortBy(m.key)}
+                style={[
+                  styles.sortChip,
+                  {
+                    backgroundColor: active ? theme.primarySoft : theme.surface,
+                    borderColor: active ? theme.primary : theme.border,
+                  },
+                  webCursor,
+                ]}
+              >
+                <Text style={{ fontSize: 12, fontWeight: active ? '800' : '600', color: active ? theme.primary : theme.textMuted }}>
+                  {m.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
-      {/* Type Filter Chips */}
+      {/* Type & Category Filter Strips */}
       <View style={styles.filterBlock}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-          {['All', 'Expense', 'Investment', 'Regret', 'Split'].map((f) => {
+          {FILTER_TABS.map((f) => {
             const active = typeFilter === f;
             return (
               <Pressable
@@ -137,12 +241,13 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
                   setTypeFilter(f);
                   if (f === 'All') setCatFilter('All');
                 }}
-                style={[
+                style={({ hovered }) => [
                   styles.pill,
                   {
-                    backgroundColor: active ? theme.primary : theme.surface,
+                    backgroundColor: active ? theme.primary : hovered ? theme.surfaceHover : theme.surface,
                     borderColor: active ? theme.primary : theme.border,
                   },
+                  webCursor,
                 ]}
               >
                 <Text style={[styles.pillText, { color: active ? '#fff' : theme.textMuted }]}>{f}</Text>
@@ -151,7 +256,6 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
           })}
         </ScrollView>
 
-        {/* All Categories Chips (always visible when browsing) */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
           <Pressable
             onPress={() => {
@@ -164,6 +268,7 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
                 backgroundColor: catFilter === 'All' ? theme.primarySoft : theme.surfaceAlt,
                 borderColor: catFilter === 'All' ? theme.primary : theme.border,
               },
+              webCursor,
             ]}
           >
             <Text style={[styles.catPillText, { color: catFilter === 'All' ? theme.primary : theme.textMuted }]}>
@@ -186,6 +291,7 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
                     backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
                     borderColor: active ? theme.primary : theme.border,
                   },
+                  webCursor,
                 ]}
               >
                 <Text style={[styles.catPillText, { color: active ? theme.primary : theme.text }]}>
@@ -197,22 +303,128 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
         </ScrollView>
       </View>
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24, paddingTop: 4 }}>
-        {grouped.length === 0 ? (
-          <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <Ionicons name="receipt-outline" size={30} color={theme.textSubtle} />
-            <Text style={[styles.emptyTitle, { color: theme.text }]}>No matching transactions</Text>
-            <Pressable
-              onPress={() => {
-                setTypeFilter('All');
-                setCatFilter('All');
-                setSearch('');
-              }}
-              style={[styles.resetBtn, { backgroundColor: theme.primarySoft }]}
+      {/* Transactions List (Desktop SaaS Table vs Mobile Grouped Day Cards) */}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 32, paddingTop: 6 }}>
+        {filtered.length === 0 ? (
+          <EmptyState
+            icon="receipt-outline"
+            title="No matching transactions"
+            subtitle="Try clearing your search or switching category filters."
+            actionLabel="Reset All Filters"
+            onAction={() => {
+              setTypeFilter('All');
+              setCatFilter('All');
+              setSearch('');
+            }}
+            theme={theme}
+          />
+        ) : isDesktop ? (
+          <Card theme={theme} padding={0} style={{ overflow: 'hidden' }}>
+            {/* Desktop Table Header */}
+            <View
+              style={[
+                styles.tableHeader,
+                { backgroundColor: theme.surfaceAlt, borderBottomColor: theme.border },
+              ]}
             >
-              <Text style={{ fontSize: 12, fontWeight: '800', color: theme.primary }}>Show All Categories</Text>
-            </Pressable>
-          </View>
+              <Text style={[styles.th, { width: 120, color: theme.textMuted }]}>DATE / TIME</Text>
+              <Text style={[styles.th, { flex: 1.1, color: theme.textMuted }]}>CATEGORY</Text>
+              <Text style={[styles.th, { flex: 1.5, color: theme.textMuted }]}>WHERE &amp; WHY</Text>
+              <Text style={[styles.th, { width: 110, color: theme.textMuted }]}>CHANNEL</Text>
+              <Text style={[styles.th, { width: 100, color: theme.textMuted }]}>TAGS</Text>
+              <Text style={[styles.th, { width: 120, textAlign: 'right', color: theme.textMuted }]}>AMOUNT</Text>
+              <Text style={[styles.th, { width: 84, textAlign: 'right', color: theme.textMuted }]}>ACTIONS</Text>
+            </View>
+
+            {filtered.map((tx, idx) => {
+              const sms = isSmsTx(tx);
+              const catMeta = categories.find((c) => c.category === tx.category);
+              return (
+                <Pressable
+                  key={tx.id}
+                  onPress={() => openEdit(tx)}
+                  style={({ hovered }) => [
+                    styles.tableRow,
+                    idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border },
+                    hovered && { backgroundColor: theme.surfaceHover },
+                    webCursor,
+                  ]}
+                >
+                  <View style={{ width: 120 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text }}>{tx.date}</Text>
+                    <Text style={{ fontSize: 11, color: theme.textSubtle }}>{tx.txTime || '—'}</Text>
+                  </View>
+
+                  <View style={{ flex: 1.1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingRight: 8 }}>
+                    <CategoryBadge name={tx.category} icon={catMeta?.icon} size={32} iconSize={15} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: theme.text }} numberOfLines={1}>
+                        {tx.category}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: theme.textMuted }} numberOfLines={1}>
+                        {tx.subCategory || tx.type}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={{ flex: 1.5, paddingRight: 10 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text }} numberOfLines={1}>
+                      {tx.merchant || '—'}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: theme.textMuted }} numberOfLines={1}>
+                      {tx.description || 'No description'}
+                    </Text>
+                  </View>
+
+                  <View style={{ width: 110 }}>
+                    <Badge label={tx.paymentMode || 'UPI'} tone="neutral" theme={theme} style={{ alignSelf: 'flex-start' }} />
+                  </View>
+
+                  <View style={{ width: 100, flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+                    {sms ? <Badge label="SMS" tone="success" theme={theme} /> : null}
+                    {tx.moodTag && tx.moodTag !== 'None' ? (
+                      <Badge
+                        label={tx.moodTag}
+                        tone={tx.moodTag === 'Regret' ? 'danger' : tx.moodTag === 'Joy' ? 'success' : 'indigo'}
+                        theme={theme}
+                      />
+                    ) : !sms ? (
+                      <Text style={{ fontSize: 11, color: theme.textSubtle }}>—</Text>
+                    ) : null}
+                  </View>
+
+                  <Text
+                    style={{
+                      width: 120,
+                      textAlign: 'right',
+                      fontSize: 14,
+                      fontWeight: '900',
+                      color: tx.type === 'Investment' ? theme.emerald : theme.text,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {tx.type === 'Investment' ? '+' : ''}
+                    {formatMoney(tx.myShareAmount ?? tx.amount, settings, stealth)}
+                  </Text>
+
+                  <View style={{ width: 84, flexDirection: 'row', justifyContent: 'flex-end', gap: 6 }}>
+                    <Pressable
+                      onPress={() => openEdit(tx)}
+                      style={[styles.iconActionBtn, { backgroundColor: theme.surfaceAlt }, webCursor]}
+                    >
+                      <Ionicons name="create-outline" size={15} color={theme.text} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => setConfirmDeleteTx(tx)}
+                      style={[styles.iconActionBtn, { backgroundColor: theme.roseSoft }, webCursor]}
+                    >
+                      <Ionicons name="trash-outline" size={15} color={theme.rose} />
+                    </Pressable>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </Card>
         ) : (
           grouped.map(([date, rows]) => {
             const dayTotal = rows.reduce((s, r) => s + Number(r.myShareAmount ?? r.amount), 0);
@@ -220,9 +432,11 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
               <View key={date} style={styles.dayGroup}>
                 <View style={styles.dayHeader}>
                   <Text style={[styles.dayDate, { color: theme.textMuted }]}>{date}</Text>
-                  <Text style={[styles.dayTotal, { color: theme.text }]}>{formatMoney(dayTotal, settings, stealth)}</Text>
+                  <Text style={[styles.dayTotal, { color: theme.text, fontVariant: ['tabular-nums'] }]}>
+                    {formatMoney(dayTotal, settings, stealth)}
+                  </Text>
                 </View>
-                <View style={[styles.dayCard, { backgroundColor: theme.surface, borderColor: theme.border }, theme.shadow]}>
+                <Card theme={theme} padding={0} style={{ paddingHorizontal: 13 }}>
                   {rows.map((tx, idx) => (
                     <Pressable
                       key={tx.id}
@@ -235,42 +449,19 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
                       <CategoryBadge
                         name={tx.category}
                         icon={categories.find((c) => c.category === tx.category)?.icon}
-                        size={36}
+                        size={38}
                         iconSize={17}
                       />
-                      <View style={{ flex: 1, marginLeft: 10 }}>
+                      <View style={{ flex: 1, marginLeft: 11 }}>
                         <View style={styles.rowTop}>
                           <Text style={[styles.rowTitle, { color: theme.text }]}>{tx.category}</Text>
+                          {isSmsTx(tx) ? <Badge label="SMS" tone="success" theme={theme} /> : null}
                           {tx.moodTag && tx.moodTag !== 'None' ? (
-                            <View
-                              style={[
-                                styles.moodBadge,
-                                {
-                                  backgroundColor:
-                                    tx.moodTag === 'Regret'
-                                      ? theme.roseSoft
-                                      : tx.moodTag === 'Joy'
-                                        ? theme.emeraldSoft
-                                        : theme.surfaceAlt,
-                                },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.moodText,
-                                  {
-                                    color:
-                                      tx.moodTag === 'Regret'
-                                        ? theme.rose
-                                        : tx.moodTag === 'Joy'
-                                          ? theme.emerald
-                                          : theme.textMuted,
-                                  },
-                                ]}
-                              >
-                                {tx.moodTag}
-                              </Text>
-                            </View>
+                            <Badge
+                              label={tx.moodTag}
+                              tone={tx.moodTag === 'Regret' ? 'danger' : tx.moodTag === 'Joy' ? 'success' : 'neutral'}
+                              theme={theme}
+                            />
                           ) : null}
                         </View>
                         <Text style={[styles.rowSub, { color: theme.textMuted }]} numberOfLines={2}>
@@ -285,7 +476,7 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
                         <Text
                           style={[
                             styles.rowAmt,
-                            { color: tx.type === 'Investment' ? theme.indigo : theme.text },
+                            { color: tx.type === 'Investment' ? theme.emerald : theme.text },
                           ]}
                         >
                           {formatMoney(tx.myShareAmount ?? tx.amount, settings, stealth)}
@@ -294,170 +485,245 @@ export function ExpensesScreen({ theme, transactions, categories, paymentMethods
                       </View>
                     </Pressable>
                   ))}
-                </View>
+                </Card>
               </View>
             );
           })
         )}
       </ScrollView>
 
-      <Modal visible={Boolean(editing)} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: theme.surface }]}>
-            <Text style={[styles.modalTitle, { color: theme.text }]}>Edit Entry</Text>
-            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Amount</Text>
-            <TextInput
-              style={[styles.modalInput, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
-              keyboardType="numeric"
-              value={editAmount}
-              onChangeText={setEditAmount}
-            />
-            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Category</Text>
-            <View style={styles.modalChips}>
-              {categories.map((c) => (
-                <Pressable
-                  key={c.id}
-                  onPress={() => {
-                    setEditCat(c.category);
-                    setEditSubCat('');
-                  }}
-                  style={[
-                    styles.miniChip,
-                    { backgroundColor: editCat === c.category ? theme.primary : theme.surfaceAlt },
-                  ]}
-                >
-                  <Text style={[styles.miniChipText, { color: editCat === c.category ? '#fff' : theme.text }]}>
-                    {c.category}
-                  </Text>
-                </Pressable>
-              ))}
+      {/* Edit / Inspect Entry Modal */}
+      <Modal visible={Boolean(editing)} transparent animationType="fade" onRequestClose={() => setEditing(null)}>
+        <View style={[styles.modalOverlay, { backgroundColor: theme.overlay, justifyContent: isWide ? 'center' : 'flex-end', padding: isWide ? 24 : 0 }]}>
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.border,
+                borderRadius: isWide ? RADII.xl : 0,
+                borderTopLeftRadius: 24,
+                borderTopRightRadius: 24,
+                maxWidth: 520,
+                width: '100%',
+                alignSelf: 'center',
+              },
+              theme.shadowStrong,
+            ]}
+          >
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <Text style={[styles.modalTitle, { color: theme.text, marginBottom: 0 }]}>Edit Transaction</Text>
+              <Pressable onPress={() => setEditing(null)} hitSlop={8} style={webCursor}>
+                <Ionicons name="close-circle" size={24} color={theme.textMuted} />
+              </Pressable>
             </View>
-            {(categories.find((c) => c.category === editCat)?.subcategories || []).length > 0 ? (
-              <>
-                <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Sub-Category</Text>
-                <View style={styles.modalChips}>
-                  {(categories.find((c) => c.category === editCat)?.subcategories || []).map((sc) => (
-                    <Pressable
-                      key={sc}
-                      onPress={() => setEditSubCat((prev) => (prev === sc ? '' : sc))}
-                      style={[
-                        styles.miniChip,
-                        { backgroundColor: editSubCat === sc ? theme.emerald : theme.surfaceAlt },
-                      ]}
-                    >
-                      <Text style={[styles.miniChipText, { color: editSubCat === sc ? '#fff' : theme.text }]}>
-                        {sc}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </>
-            ) : null}
-            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Payment Type</Text>
-            <View style={styles.modalChips}>
-              {(paymentMethods.length ? paymentMethods.map((p) => p.name) : ['UPI', 'Card', 'Cash', 'NetBanking']).map((pm) => (
-                <Pressable
-                  key={pm}
-                  onPress={() => setEditMode(pm)}
-                  style={[
-                    styles.miniChip,
-                    { backgroundColor: editMode === pm ? theme.indigo : theme.surfaceAlt },
-                  ]}
-                >
-                  <Text style={[styles.miniChipText, { color: editMode === pm ? '#fff' : theme.text }]}>
-                    {pm}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Where (Merchant / Payee)</Text>
-            <TextInput
-              style={[styles.modalInput, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
-              placeholder="e.g. Swiggy, Amazon, Rajesh..."
-              placeholderTextColor={theme.textSubtle}
-              value={editMerchant}
-              onChangeText={setEditMerchant}
-            />
-            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Why / Description</Text>
-            <TextInput
-              style={[styles.modalInput, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
-              value={editDesc}
-              onChangeText={setEditDesc}
-            />
+
+            <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
+              <InputField
+                label="Amount"
+                keyboardType="numeric"
+                value={editAmount}
+                onChangeText={setEditAmount}
+                theme={theme}
+                style={{ marginBottom: 12 }}
+              />
+
+              <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Category</Text>
+              <View style={styles.modalChips}>
+                {categories.map((c) => (
+                  <Pressable
+                    key={c.id}
+                    onPress={() => {
+                      setEditCat(c.category);
+                      setEditSubCat('');
+                    }}
+                    style={[
+                      styles.miniChip,
+                      {
+                        backgroundColor: editCat === c.category ? theme.primary : theme.surfaceAlt,
+                        borderColor: editCat === c.category ? theme.primary : theme.border,
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    <Text style={[styles.miniChipText, { color: editCat === c.category ? '#fff' : theme.text }]}>
+                      {c.category}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              {(categories.find((c) => c.category === editCat)?.subcategories || []).length > 0 ? (
+                <>
+                  <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Sub-Category</Text>
+                  <View style={styles.modalChips}>
+                    {(categories.find((c) => c.category === editCat)?.subcategories || []).map((sc) => (
+                      <Pressable
+                        key={sc}
+                        onPress={() => setEditSubCat((prev) => (prev === sc ? '' : sc))}
+                        style={[
+                          styles.miniChip,
+                          {
+                            backgroundColor: editSubCat === sc ? theme.emerald : theme.surfaceAlt,
+                            borderColor: editSubCat === sc ? theme.emerald : theme.border,
+                          },
+                          webCursor,
+                        ]}
+                      >
+                        <Text style={[styles.miniChipText, { color: editSubCat === sc ? '#fff' : theme.text }]}>
+                          {sc}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+
+              <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Payment Type</Text>
+              <View style={styles.modalChips}>
+                {(paymentMethods.length ? paymentMethods.map((p) => p.name) : ['UPI', 'Card', 'Cash', 'NetBanking']).map((pm) => (
+                  <Pressable
+                    key={pm}
+                    onPress={() => setEditMode(pm)}
+                    style={[
+                      styles.miniChip,
+                      {
+                        backgroundColor: editMode === pm ? theme.indigo : theme.surfaceAlt,
+                        borderColor: editMode === pm ? theme.indigo : theme.border,
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    <Text style={[styles.miniChipText, { color: editMode === pm ? '#fff' : theme.text }]}>
+                      {pm}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <InputField
+                label="Where (Merchant / Payee)"
+                placeholder="e.g. Swiggy, Amazon, Rajesh..."
+                value={editMerchant}
+                onChangeText={setEditMerchant}
+                theme={theme}
+                style={{ marginTop: 12 }}
+              />
+              <InputField
+                label="Why / Description"
+                placeholder="Optional note"
+                value={editDesc}
+                onChangeText={setEditDesc}
+                theme={theme}
+                style={{ marginTop: 10 }}
+              />
+            </ScrollView>
 
             <View style={styles.modalBtns}>
-              <Pressable
-                style={[styles.delBtn, { backgroundColor: theme.roseSoft }]}
+              <AppButton
+                icon="trash-outline"
+                variant="dangerSoft"
                 onPress={() => {
-                  const id = editing.id;
+                  const target = editing;
                   setEditing(null);
-                  onDelete(id);
+                  setConfirmDeleteTx(target);
                 }}
-              >
-                <Ionicons name="trash-outline" size={18} color={theme.rose} />
-              </Pressable>
-              <Pressable
-                style={[styles.cancelBtn, { backgroundColor: theme.surfaceAlt }]}
+                theme={theme}
+              />
+              <AppButton
+                title="Cancel"
+                variant="secondary"
                 onPress={() => setEditing(null)}
-              >
-                <Text style={[styles.cancelBtnText, { color: theme.textMuted }]}>Cancel</Text>
-              </Pressable>
-              <Pressable style={[styles.saveBtn, { backgroundColor: theme.emerald }]} onPress={saveEdit}>
-                <Text style={styles.saveBtnText}>Save</Text>
-              </Pressable>
+                theme={theme}
+                style={{ flex: 1 }}
+              />
+              <AppButton
+                title="Save Changes"
+                variant="emerald"
+                loading={savingEdit}
+                onPress={saveEdit}
+                theme={theme}
+                style={{ flex: 1.4 }}
+              />
             </View>
           </View>
         </View>
       </Modal>
+
+      {/* Delete Confirmation Dialog */}
+      <ConfirmModal
+        visible={Boolean(confirmDeleteTx)}
+        title="Delete transaction?"
+        message={
+          confirmDeleteTx
+            ? `Remove ${formatMoney(confirmDeleteTx.myShareAmount ?? confirmDeleteTx.amount, settings, false)} (${confirmDeleteTx.category})? You can immediately undo from the bottom banner.`
+            : ''
+        }
+        confirmLabel="Delete Entry"
+        destructive
+        onCancel={() => setConfirmDeleteTx(null)}
+        onConfirm={() => {
+          const id = confirmDeleteTx?.id;
+          setConfirmDeleteTx(null);
+          if (id) onDelete(id);
+        }}
+        theme={theme}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 14, paddingTop: 12 },
+  container: { flex: 1 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
   title: { fontSize: 22, fontWeight: '800' },
-  countBadge: { fontSize: 12, fontWeight: '700' },
-  summaryRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },
-  summaryPill: { flex: 1, padding: 12, borderRadius: 14 },
-  summaryLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
-  summaryVal: { fontSize: 17, fontWeight: '900', marginTop: 2, fontVariant: ['tabular-nums'] },
-  searchWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, marginBottom: 8 },
-  searchInput: { flex: 1, paddingVertical: 10, fontSize: 14 },
-  filterBlock: { gap: 6, marginBottom: 8, flexShrink: 0 },
+  summaryRow: { flexDirection: 'row' },
+  toolbarWide: { flexDirection: 'row', alignItems: 'center' },
+  sortRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+  sortChip: { paddingHorizontal: 11, paddingVertical: 8, borderRadius: RADII.md, borderWidth: 1 },
+  filterBlock: { gap: 7, marginBottom: 8, flexShrink: 0 },
   filters: { gap: 7, alignItems: 'center' },
   pill: { paddingHorizontal: 13, paddingVertical: 7, borderRadius: 99, borderWidth: 1 },
   pillText: { fontSize: 12, fontWeight: '700' },
   catPill: { paddingHorizontal: 11, paddingVertical: 6, borderRadius: 8, borderWidth: 1 },
   catPillText: { fontSize: 11, fontWeight: '700' },
-  emptyCard: { padding: 28, borderRadius: 16, alignItems: 'center', marginTop: 20, borderWidth: 1, gap: 8 },
-  emptyTitle: { fontWeight: '700', fontSize: 15 },
-  resetBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 99 },
+  tableHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+  },
+  th: { fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+  },
+  iconActionBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   dayGroup: { marginBottom: 12 },
   dayHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6, paddingHorizontal: 4 },
   dayDate: { fontSize: 12, fontWeight: '700' },
   dayTotal: { fontSize: 12, fontWeight: '800' },
-  dayCard: { borderRadius: 14, borderWidth: 1, paddingHorizontal: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 11 },
-  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  rowTitle: { fontWeight: '700', fontSize: 14 },
-  moodBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 99 },
-  moodText: { fontSize: 10, fontWeight: '800' },
+  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12 },
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  rowTitle: { fontWeight: '800', fontSize: 14 },
   rowSub: { fontSize: 12, marginTop: 2 },
   rowRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  rowAmt: { fontWeight: '800', fontSize: 15, fontVariant: ['tabular-nums'] },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' },
-  modalCard: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
+  rowAmt: { fontWeight: '900', fontSize: 15, fontVariant: ['tabular-nums'] },
+  modalOverlay: { flex: 1 },
+  modalCard: { borderWidth: 1, padding: 22 },
   modalTitle: { fontSize: 18, fontWeight: '800', marginBottom: 12 },
-  modalLabel: { fontSize: 12, fontWeight: '700', marginTop: 8, marginBottom: 6 },
-  modalInput: { padding: 12, borderRadius: 12, borderWidth: 1 },
-  modalChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  miniChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99 },
-  miniChipText: { fontSize: 12, fontWeight: '600' },
+  modalLabel: { fontSize: 12, fontWeight: '700', marginTop: 10, marginBottom: 6 },
+  modalChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  miniChip: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 99, borderWidth: 1 },
+  miniChipText: { fontSize: 12, fontWeight: '700' },
   modalBtns: { flexDirection: 'row', gap: 8, marginTop: 18 },
-  delBtn: { paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12, justifyContent: 'center' },
-  cancelBtn: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
-  cancelBtnText: { fontWeight: '700' },
-  saveBtn: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
-  saveBtnText: { color: '#fff', fontWeight: '800' },
 });

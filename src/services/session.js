@@ -1,9 +1,26 @@
 import { NativeModules, Platform } from 'react-native';
+import { ENV_CONFIG } from '../config/env';
 
 const STORAGE_KEY = 'finley_session_v1';
 const FinleySms = NativeModules.FinleySms;
 
 let memSession = null;
+const authExpiredListeners = new Set();
+
+export function subscribeAuthExpired(fn) {
+  authExpiredListeners.add(fn);
+  return () => authExpiredListeners.delete(fn);
+}
+
+export function notifyAuthExpired() {
+  authExpiredListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
 
 function loadStoredSessionSync() {
   if (memSession) return memSession;
@@ -62,12 +79,17 @@ export function setSession({ token, user }) {
   if (Platform.OS === 'android' && FinleySms?.setSessionJson) {
     try {
       FinleySms.setSessionJson(serialized);
-      const apiUrl = (process.env.EXPO_PUBLIC_API_URL || 'https://expense-tracker-wu45.onrender.com').replace(/\/$/, '');
-      FinleySms.setApiUrl?.(apiUrl);
+      FinleySms.setApiUrl?.(ENV_CONFIG.apiUrl);
     } catch {
       // ignore native storage error
     }
   }
+}
+
+export function updateSessionToken(nextToken) {
+  const cur = loadStoredSessionSync();
+  if (!cur || !nextToken) return;
+  setSession({ token: nextToken, user: cur.user });
 }
 
 export function clearSession() {

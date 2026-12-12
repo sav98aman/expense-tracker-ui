@@ -1,0 +1,32 @@
+export const PROD_ENV = {
+  profile: 'prod',
+  apiUrl: 'https://expense-tracker-wu45.onrender.com',
+  apiPrefix: '/api',
+  razorpayCheckoutScriptUrl: 'https://checkout.razorpay.com/v1/checkout.js',
+  defaultCurrency: 'INR',
+  defaultLocale: 'en-IN',
+  defaultTimezone: 'Asia/Kolkata',
+  defaultCountry: 'IN',
+  defaultPaymentMode: 'UPI',
+  defaultWarnThreshold: '0.8',
+  defaultCategoryName: 'Food & Dining',
+  fallbackContactNumber: '',
+  fallbackUserEmail: '',
+  supportedCurrencies: [
+    { code: 'INR', label: 'INR (₹)', symbol: '₹', presets: [25000, 50000, 80000, 120000] },
+    { code: 'USD', label: 'USD ($)', symbol: '$', presets: [3000, 5000, 8000, 12000] },
+    { code: 'EUR', label: 'EUR (€)', symbol: '€', presets: [2500, 4500, 7000, 10000] },
+    { code: 'GBP', label: 'GBP (£)', symbol: '£', presets: [2500, 4500, 7000, 10000] },
+    { code: 'AED', label: 'AED', symbol: 'AED ', presets: [8000, 15000, 25000, 40000] },
+  ],
+  timings: {
+    toastDurationMs: 4500,
+    undoDurationMs: 6000,
+    minSplashMs: 2200,
+  },
+  firebase: {
+    apiKey: 'AIzaSyBpkwgu6einoJP71i7uoTO3sFxd2GvloMo',
+    authDomain: 'expense-tracker-705c4.firebaseapp.com',
+    projectId: 'expense-tracker-705c4',
+  },
+};

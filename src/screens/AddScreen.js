@@ -1,11 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { CategoryBadge } from '../components/CategoryBadge';
-import { generateUuid, todayIsoDate } from '../utils/format';
+import { generateUuid, getCurrencySymbol, todayIsoDate } from '../utils/format';
+import { ENV_CONFIG } from '../config/env';
 import { parseQuickEntry } from '../utils/nlParser';
 import { formatTime12h, parseBankSmsClient } from '../utils/smsParser';
+import { RADII, useResponsive, webCursor } from '../theme';
+import {
+  AlertBanner,
+  AppButton,
+  Badge,
+  Card,
+  InputField,
+  SegmentedControl,
+} from '../components/ui/AppPrimitives';
 
 const FALLBACK_MODES = ['UPI', 'Card', 'Cash', 'NetBanking'];
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'BACK'];
@@ -22,9 +32,9 @@ export function AddScreen({
 }) {
   const [entryType, setEntryType] = useState('All');
   const [amountStr, setAmountStr] = useState('0');
-  const [category, setCategory] = useState(categories[0]?.category || 'Food & Dining');
+  const [category, setCategory] = useState(categories[0]?.category || ENV_CONFIG.defaultCategoryName);
   const [subCategory, setSubCategory] = useState('');
-  const [paymentMode, setPaymentMode] = useState(paymentMethods[0]?.name || 'UPI');
+  const [paymentMode, setPaymentMode] = useState(paymentMethods[0]?.name || ENV_CONFIG.defaultPaymentMode);
   const [moodTag, setMoodTag] = useState('None');
   const [merchant, setMerchant] = useState('');
   const [description, setDescription] = useState('');
@@ -35,7 +45,7 @@ export function AddScreen({
   const [smsText, setSmsText] = useState('');
   const [quickText, setQuickText] = useState('');
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState({ type: '', text: '' });
 
   // Custom Category / Sub-category / Payment Type modal state
   const [customModal, setCustomModal] = useState(''); // 'category' | 'subcategory' | 'payment' | ''
@@ -45,8 +55,9 @@ export function AddScreen({
   const [newSubName, setNewSubName] = useState('');
   const [newPmName, setNewPmName] = useState('');
 
-  const currencySymbol =
-    settings?.Currency === 'USD' ? '$' : settings?.Currency === 'EUR' ? '€' : settings?.Currency === 'GBP' ? '£' : '₹';
+  const { isDesktop, isWide, padX, gridGap } = useResponsive();
+
+  const currencySymbol = getCurrencySymbol(settings?.Currency);
 
   const visibleCategories = useMemo(
     () => (entryType === 'All' ? categories : categories.filter((c) => c.type === entryType)),
@@ -81,6 +92,13 @@ export function AddScreen({
     }
   }, [modeList, paymentMode]);
 
+  function showNotice(type, text) {
+    setToast({ type, text });
+    if (type === 'success') {
+      setTimeout(() => setToast((curr) => (curr.text === text ? { type: '', text: '' } : curr)), 2800);
+    }
+  }
+
   function onKeyPress(key) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     setAmountStr((prev) => {
@@ -90,6 +108,17 @@ export function AddScreen({
       if (prev.length >= 8) return prev;
       return `${prev}${key}`;
     });
+  }
+
+  function handleDirectAmountChange(raw) {
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    if (!cleaned) {
+      setAmountStr('0');
+      return;
+    }
+    const parts = cleaned.split('.');
+    const normalized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned;
+    setAmountStr(normalized.slice(0, 9));
   }
 
   function applyQuickText(text) {
@@ -104,12 +133,12 @@ export function AddScreen({
   async function handleSave() {
     const num = Number(amountStr);
     if (!(num > 0)) {
-      setToast('Tap an amount above 0');
+      showNotice('error', 'Enter an amount above 0 before saving.');
       return;
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     setSaving(true);
-    setToast('');
+    setToast({ type: '', text: '' });
     try {
       await onSubmit({
         id: generateUuid(),
@@ -131,10 +160,9 @@ export function AddScreen({
       setMyShare('');
       setQuickText('');
       setMoodTag('None');
-      setToast('Saved');
-      setTimeout(() => setToast(''), 2500);
+      showNotice('success', 'Entry saved to your Ledger.');
     } catch (err) {
-      setToast(err.message || 'Save failed');
+      showNotice('error', err.message || 'Save failed');
     } finally {
       setSaving(false);
     }
@@ -160,7 +188,7 @@ export function AddScreen({
       setNewCatSubs('');
       setCustomModal('');
     } catch (err) {
-      setToast(err.message || 'Could not create category');
+      showNotice('error', err.message || 'Could not create category');
     } finally {
       setSaving(false);
     }
@@ -180,7 +208,7 @@ export function AddScreen({
       setNewSubName('');
       setCustomModal('');
     } catch (err) {
-      setToast(err.message || 'Could not add sub-category');
+      showNotice('error', err.message || 'Could not add sub-category');
     } finally {
       setSaving(false);
     }
@@ -196,7 +224,7 @@ export function AddScreen({
       setNewPmName('');
       setCustomModal('');
     } catch (err) {
-      setToast(err.message || 'Could not add payment type');
+      showNotice('error', err.message || 'Could not add payment type');
     } finally {
       setSaving(false);
     }
@@ -221,325 +249,488 @@ export function AddScreen({
       }
       setSmsText('');
       setSmsOpen(false);
-      setToast(`${valid.length} SMS ${valid.length === 1 ? 'entry' : 'entries'} auto-logged!`);
-      setTimeout(() => setToast(''), 3000);
+      showNotice('success', `${valid.length} SMS ${valid.length === 1 ? 'entry' : 'entries'} auto-logged!`);
     } catch (err) {
-      setToast(err.message || 'SMS import failed');
+      showNotice('error', err.message || 'SMS import failed');
     } finally {
       setSaving(false);
     }
   }
 
+  const modalBoxStyle = {
+    backgroundColor: theme.surface,
+    borderColor: theme.border,
+    borderRadius: isWide ? RADII.xl : 0,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxWidth: 520,
+    width: '100%',
+    alignSelf: 'center',
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
-      {/* Top Filter & Smart Details Trigger */}
-      <View style={styles.topRow}>
-        <View style={[styles.segWrap, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
-          {['All', 'Expense', 'Investment'].map((t) => (
-            <Pressable
-              key={t}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setEntryType(t);
-              }}
-              style={[styles.segBtn, entryType === t && { backgroundColor: theme.surface }]}
-            >
-              <Text style={[styles.segText, { color: entryType === t ? theme.text : theme.textMuted }]}>{t}</Text>
-            </Pressable>
-          ))}
-        </View>
-
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          <Pressable
-            onPress={() => setSmsOpen(true)}
-            style={[styles.detailPill, { backgroundColor: theme.emeraldSoft }]}
-          >
-            <Ionicons name="chatbubble-ellipses-outline" size={14} color={theme.emerald} />
-            <Text style={{ fontSize: 11, fontWeight: '800', color: theme.emerald }}>Auto SMS</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setDetailsOpen(true)}
-            style={[styles.detailPill, { backgroundColor: theme.indigoSoft }]}
-          >
-            <Ionicons name="sparkles-outline" size={14} color={theme.indigo} />
-            <Text style={{ fontSize: 11, fontWeight: '800', color: theme.indigo }}>Note</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Big Hero Amount Display */}
-      <View style={[styles.amountHero, { paddingVertical: 10 }]}>
-        <Text style={[styles.amountLabel, { color: theme.textMuted }]}>
-          {category}
-          {subCategory ? ` › ${subCategory}` : ''} • {paymentMode}
-          {moodTag !== 'None' ? ` • ${moodTag}` : ''}
-        </Text>
-        <View style={styles.amountRow}>
-          <Text style={[styles.currency, { color: theme.emerald }]}>{currencySymbol}</Text>
-          <Text style={[styles.amountDigits, { color: theme.text }]}>{amountStr}</Text>
-        </View>
-        {toast ? (
-          <Text
-            style={{
-              fontSize: 12,
-              fontWeight: '800',
-              color: toast === 'Saved' || toast.includes('auto-logged') ? theme.emerald : theme.rose,
-              marginTop: 4,
-            }}
-          >
-            {toast === 'Saved' ? '✓ Entry saved!' : toast}
-          </Text>
-        ) : null}
-      </View>
-
-      {/* Horizontal Category Carousel + Add Custom Category */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catScroll}>
-        {visibleCategories.map((c) => {
-          const active = c.category === category;
-          return (
-            <Pressable
-              key={c.id}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setCategory(c.category);
-                setSubCategory('');
-              }}
-              style={[
-                styles.catPill,
-                {
-                  backgroundColor: active ? theme.primary : theme.surface,
-                  borderColor: active ? theme.primary : theme.border,
-                },
-              ]}
-            >
-              <CategoryBadge name={c.category} icon={c.icon} size={24} iconSize={12} />
-              <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.text }}>
-                {c.category}
-              </Text>
-            </Pressable>
-          );
-        })}
-        <Pressable
-          onPress={() => setCustomModal('category')}
-          style={[styles.catPill, { backgroundColor: theme.emeraldSoft, borderColor: theme.emerald }]}
-        >
-          <Ionicons name="add-circle-outline" size={16} color={theme.emerald} />
-          <Text style={{ fontSize: 12, fontWeight: '800', color: theme.emerald }}>New Category</Text>
-        </Pressable>
-      </ScrollView>
-
-      {/* Sub-Categories for selected Category */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.subScroll}>
-        {subCategories.map((sc) => {
-          const active = subCategory === sc;
-          return (
-            <Pressable
-              key={sc}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setSubCategory((prev) => (prev === sc ? '' : sc));
-              }}
-              style={[
-                styles.miniChip,
-                {
-                  backgroundColor: active ? theme.emerald : theme.surfaceAlt,
-                  borderColor: active ? theme.emerald : theme.border,
-                },
-              ]}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#fff' : theme.textMuted }}>{sc}</Text>
-            </Pressable>
-          );
-        })}
-        <Pressable
-          onPress={() => setCustomModal('subcategory')}
-          style={[styles.miniChip, { backgroundColor: theme.surface, borderColor: theme.primary, borderStyle: 'dashed' }]}
-        >
-          <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primary }}>+ Sub-category</Text>
-        </Pressable>
-      </ScrollView>
-
-      {/* Custom Payment Type + Mood Row */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.metaScroll}>
-        {modeList.map((m) => {
-          const active = paymentMode === m;
-          return (
-            <Pressable
-              key={m}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setPaymentMode(m);
-              }}
-              style={[
-                styles.miniChip,
-                {
-                  backgroundColor: active ? theme.indigoSoft : theme.surface,
-                  borderColor: active ? theme.indigo : theme.border,
-                },
-              ]}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '800', color: active ? theme.indigo : theme.textMuted }}>{m}</Text>
-            </Pressable>
-          );
-        })}
-        <Pressable
-          onPress={() => setCustomModal('payment')}
-          style={[styles.miniChip, { backgroundColor: theme.indigoSoft, borderColor: theme.indigo }]}
-        >
-          <Text style={{ fontSize: 11, fontWeight: '800', color: theme.indigo }}>+ Payment</Text>
-        </Pressable>
-        {['Essential', 'Joy', 'Regret'].map((mood) => {
-          const active = moodTag === mood;
-          const color = mood === 'Regret' ? theme.rose : mood === 'Joy' ? theme.emerald : theme.indigo;
-          return (
-            <Pressable
-              key={mood}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setMoodTag((prev) => (prev === mood ? 'None' : mood));
-              }}
-              style={[
-                styles.miniChip,
-                {
-                  backgroundColor: active ? `${color}22` : theme.surface,
-                  borderColor: active ? color : theme.border,
-                },
-              ]}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '800', color: active ? color : theme.textMuted }}>{mood}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      {/* Direct Where (Merchant) & Why (Description) Row */}
-      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-        <TextInput
-          style={[
-            styles.descInput,
-            { flex: 0.9, marginBottom: 0, backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
-          ]}
-          placeholder="Where (Swiggy, Shell...)"
-          placeholderTextColor={theme.textSubtle}
-          value={merchant}
-          onChangeText={setMerchant}
-        />
-        <TextInput
-          style={[
-            styles.descInput,
-            { flex: 1.2, marginBottom: 0, backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
-          ]}
-          placeholder="Why / Description..."
-          placeholderTextColor={theme.textSubtle}
-          value={description}
-          onChangeText={setDescription}
-        />
-      </View>
-
-      {/* Tactile Numeric Keypad */}
-      <View style={styles.keypadGrid}>
-        {KEYS.map((k) => (
-          <Pressable
-            key={k}
-            onPress={() => onKeyPress(k)}
-            style={({ pressed }) => [
-              styles.keyBtn,
-              { backgroundColor: pressed ? theme.surfaceAlt : theme.surface, borderColor: theme.border },
-            ]}
-          >
-            {k === 'BACK' ? (
-              <Ionicons name="backspace-outline" size={22} color={theme.text} />
-            ) : (
-              <Text style={[styles.keyText, { color: theme.text }]}>{k}</Text>
-            )}
-          </Pressable>
-        ))}
-      </View>
-
-      <Pressable
-        style={[styles.saveBtn, { backgroundColor: theme.emerald }, theme.shadow]}
-        onPress={handleSave}
-        disabled={saving}
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          paddingHorizontal: padX,
+          paddingTop: isWide ? 20 : 10,
+          paddingBottom: 28,
+        }}
+        keyboardShouldPersistTaps="handled"
       >
-        <Ionicons name="checkmark-circle" size={20} color="#fff" />
-        <Text style={styles.saveBtnText}>{saving ? 'Saving...' : 'Save Entry'}</Text>
-      </Pressable>
+        {/* Top Filter & Smart Actions */}
+        <View style={[styles.topRow, { marginBottom: gridGap }]}>
+          <SegmentedControl
+            options={[
+              { key: 'All', label: 'All' },
+              { key: 'Expense', label: 'Expense' },
+              { key: 'Investment', label: 'Investment' },
+            ]}
+            value={entryType}
+            onChange={(val) => {
+              Haptics.selectionAsync().catch(() => {});
+              setEntryType(val);
+            }}
+            theme={theme}
+            style={{ width: isWide ? 290 : 210 }}
+          />
 
-      {/* Optional Details / Smart Parse Modal */}
-      <Modal visible={detailsOpen} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: theme.surface }]}>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <AppButton
+              title="Auto SMS"
+              icon="chatbubble-ellipses-outline"
+              variant="soft"
+              size="sm"
+              onPress={() => setSmsOpen(true)}
+              theme={theme}
+            />
+            {!isWide ? (
+              <AppButton
+                title="Note / Split"
+                icon="sparkles-outline"
+                variant="secondary"
+                size="sm"
+                onPress={() => setDetailsOpen(true)}
+                theme={theme}
+              />
+            ) : null}
+          </View>
+        </View>
+
+        {toast.text ? (
+          <AlertBanner
+            text={toast.text}
+            tone={toast.type === 'success' ? 'success' : 'error'}
+            onDismiss={() => setToast({ type: '', text: '' })}
+            theme={theme}
+            style={{ marginBottom: gridGap }}
+          />
+        ) : null}
+
+        {/* Responsive Workspace Grid: Two-Column on Wide/Desktop, Single-Column Keypad on Mobile */}
+        <View style={[isWide ? styles.wideGrid : undefined, { gap: gridGap }]}>
+          {/* LEFT COLUMN: Amount Display + Categories + Subcategories + Payment & Mood */}
+          <View style={isWide ? { flex: 1.15, gap: gridGap } : { gap: 10 }}>
+            <Card theme={theme} padding={isWide ? 22 : 16}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <Badge
+                  label={`${category}${subCategory ? ` › ${subCategory}` : ''}`}
+                  tone="primary"
+                  theme={theme}
+                />
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <Badge label={paymentMode} tone="indigo" theme={theme} />
+                  {moodTag !== 'None' ? (
+                    <Badge
+                      label={moodTag}
+                      tone={moodTag === 'Regret' ? 'danger' : moodTag === 'Joy' ? 'success' : 'neutral'}
+                      theme={theme}
+                    />
+                  ) : null}
+                </View>
+              </View>
+
+              <View style={styles.amountHero}>
+                <Text style={[styles.currency, { color: theme.emerald }]}>{currencySymbol}</Text>
+                {Platform.OS === 'web' ? (
+                  <TextInput
+                    value={amountStr}
+                    onChangeText={handleDirectAmountChange}
+                    keyboardType="numeric"
+                    style={[
+                      styles.amountDigits,
+                      {
+                        color: theme.text,
+                        minWidth: 120,
+                        textAlign: 'center',
+                        outlineStyle: 'none',
+                      },
+                    ]}
+                  />
+                ) : (
+                  <Text style={[styles.amountDigits, { color: theme.text }]}>{amountStr}</Text>
+                )}
+              </View>
+
+              {isWide ? (
+                <InputField
+                  placeholder='Quick Parse e.g. "240 coffee swiggy upi" (auto-fills below)'
+                  icon="flash-outline"
+                  value={quickText}
+                  onChangeText={applyQuickText}
+                  theme={theme}
+                  style={{ marginTop: 10 }}
+                />
+              ) : null}
+            </Card>
+
+            {/* Category Picker */}
+            <Card theme={theme} padding={isWide ? 18 : 12}>
+              <View style={styles.cardTitleRow}>
+                <Text style={[styles.cardLabel, { color: theme.textMuted }]}>CATEGORY</Text>
+                <Pressable
+                  onPress={() => setCustomModal('category')}
+                  style={[styles.inlineAction, { backgroundColor: theme.emeraldSoft }, webCursor]}
+                >
+                  <Ionicons name="add" size={13} color={theme.emerald} />
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.emerald }}>New Category</Text>
+                </Pressable>
+              </View>
+
+              {isWide ? (
+                <View style={styles.wrapChips}>
+                  {visibleCategories.map((c) => {
+                    const active = c.category === category;
+                    return (
+                      <Pressable
+                        key={c.id}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setCategory(c.category);
+                          setSubCategory('');
+                        }}
+                        style={({ hovered }) => [
+                          styles.catPill,
+                          {
+                            backgroundColor: active
+                              ? theme.primary
+                              : hovered
+                                ? theme.surfaceHover
+                                : theme.surfaceAlt,
+                            borderColor: active ? theme.primary : theme.border,
+                          },
+                          webCursor,
+                        ]}
+                      >
+                        <CategoryBadge name={c.category} icon={c.icon} size={22} iconSize={11} />
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.text }}>
+                          {c.category}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
+                  {visibleCategories.map((c) => {
+                    const active = c.category === category;
+                    return (
+                      <Pressable
+                        key={c.id}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setCategory(c.category);
+                          setSubCategory('');
+                        }}
+                        style={[
+                          styles.catPill,
+                          {
+                            backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                            borderColor: active ? theme.primary : theme.border,
+                          },
+                        ]}
+                      >
+                        <CategoryBadge name={c.category} icon={c.icon} size={22} iconSize={11} />
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.text }}>
+                          {c.category}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )}
+
+              {/* Sub-categories */}
+              <View style={[styles.cardTitleRow, { marginTop: 14 }]}>
+                <Text style={[styles.cardLabel, { color: theme.textMuted }]}>SUB-CATEGORY</Text>
+                <Pressable
+                  onPress={() => setCustomModal('subcategory')}
+                  style={[styles.inlineAction, { backgroundColor: theme.primarySoft }, webCursor]}
+                >
+                  <Ionicons name="add" size={13} color={theme.primary} />
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primary }}>Sub-category</Text>
+                </Pressable>
+              </View>
+              <View style={styles.wrapChips}>
+                {subCategories.length === 0 ? (
+                  <Text style={{ fontSize: 11, color: theme.textSubtle }}>
+                    Optional — add custom sub-categories for {category}.
+                  </Text>
+                ) : (
+                  subCategories.map((sc) => {
+                    const active = subCategory === sc;
+                    return (
+                      <Pressable
+                        key={sc}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setSubCategory((prev) => (prev === sc ? '' : sc));
+                        }}
+                        style={[
+                          styles.miniChip,
+                          {
+                            backgroundColor: active ? theme.emerald : theme.surfaceAlt,
+                            borderColor: active ? theme.emerald : theme.border,
+                          },
+                          webCursor,
+                        ]}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#fff' : theme.textMuted }}>
+                          {sc}
+                        </Text>
+                      </Pressable>
+                    );
+                  })
+                )}
+              </View>
+
+              {/* Payment Type & Mood */}
+              <View style={[styles.cardTitleRow, { marginTop: 14 }]}>
+                <Text style={[styles.cardLabel, { color: theme.textMuted }]}>PAYMENT METHOD &amp; MOOD</Text>
+                <Pressable
+                  onPress={() => setCustomModal('payment')}
+                  style={[styles.inlineAction, { backgroundColor: theme.indigoSoft }, webCursor]}
+                >
+                  <Ionicons name="add" size={13} color={theme.indigo} />
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.indigo }}>Payment</Text>
+                </Pressable>
+              </View>
+              <View style={styles.wrapChips}>
+                {modeList.map((m) => {
+                  const active = paymentMode === m;
+                  return (
+                    <Pressable
+                      key={m}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setPaymentMode(m);
+                      }}
+                      style={[
+                        styles.miniChip,
+                        {
+                          backgroundColor: active ? theme.indigoSoft : theme.surfaceAlt,
+                          borderColor: active ? theme.indigo : theme.border,
+                        },
+                        webCursor,
+                      ]}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? theme.indigo : theme.textMuted }}>
+                        {m}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                {['Essential', 'Joy', 'Regret'].map((mood) => {
+                  const active = moodTag === mood;
+                  const color = mood === 'Regret' ? theme.rose : mood === 'Joy' ? theme.emerald : theme.indigo;
+                  return (
+                    <Pressable
+                      key={mood}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setMoodTag((prev) => (prev === mood ? 'None' : mood));
+                      }}
+                      style={[
+                        styles.miniChip,
+                        {
+                          backgroundColor: active ? `${color}22` : theme.surface,
+                          borderColor: active ? color : theme.border,
+                        },
+                        webCursor,
+                      ]}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? color : theme.textMuted }}>
+                        {mood}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Card>
+          </View>
+
+          {/* RIGHT COLUMN: Where/Why/Split/Date + Keypad + Submit */}
+          <View style={isWide ? { flex: 0.88, gap: gridGap } : { gap: 10, marginTop: 10 }}>
+            <Card theme={theme} padding={isWide ? 18 : 14}>
+              <Text style={[styles.cardLabel, { color: theme.textMuted, marginBottom: 10 }]}>DETAILS</Text>
+              <View style={{ flexDirection: 'row', gap: 10, marginBottom: isWide ? 10 : 0 }}>
+                <InputField
+                  label={isWide ? 'Where (Merchant)' : undefined}
+                  placeholder="Where (Swiggy, Shell...)"
+                  value={merchant}
+                  onChangeText={setMerchant}
+                  theme={theme}
+                  style={{ flex: 0.95 }}
+                />
+                <InputField
+                  label={isWide ? 'Why (Description)' : undefined}
+                  placeholder="Why / Description..."
+                  value={description}
+                  onChangeText={setDescription}
+                  theme={theme}
+                  style={{ flex: 1.15 }}
+                />
+              </View>
+
+              {isWide ? (
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <InputField
+                    label="Date (YYYY-MM-DD)"
+                    value={date}
+                    onChangeText={setDate}
+                    theme={theme}
+                    style={{ flex: 1 }}
+                  />
+                  <InputField
+                    label="My Share Only (Split)"
+                    keyboardType="numeric"
+                    placeholder="Blank = full amount"
+                    value={myShare}
+                    onChangeText={setMyShare}
+                    theme={theme}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              ) : null}
+            </Card>
+
+            {/* Tactile Numeric Keypad */}
+            <Card theme={theme} padding={14}>
+              <View style={styles.keypadGrid}>
+                {KEYS.map((k) => (
+                  <Pressable
+                    key={k}
+                    onPress={() => onKeyPress(k)}
+                    style={({ pressed, hovered }) => [
+                      styles.keyBtn,
+                      {
+                        backgroundColor: pressed
+                          ? theme.primarySoft
+                          : hovered
+                            ? theme.surfaceHover
+                            : theme.surfaceAlt,
+                        borderColor: theme.border,
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    {k === 'BACK' ? (
+                      <Ionicons name="backspace-outline" size={21} color={theme.text} />
+                    ) : (
+                      <Text style={[styles.keyText, { color: theme.text }]}>{k}</Text>
+                    )}
+                  </Pressable>
+                ))}
+              </View>
+
+              <AppButton
+                title={saving ? 'Saving...' : 'Save Transaction'}
+                icon="checkmark-circle"
+                variant="emerald"
+                size="lg"
+                loading={saving}
+                onPress={handleSave}
+                theme={theme}
+                style={{ marginTop: 12 }}
+              />
+            </Card>
+          </View>
+        </View>
+      </ScrollView>
+
+      {/* Optional Details / Smart Parse Modal (mobile convenience) */}
+      <Modal visible={detailsOpen} transparent animationType="fade" onRequestClose={() => setDetailsOpen(false)}>
+        <View style={[styles.modalOverlay, { backgroundColor: theme.overlay, justifyContent: isWide ? 'center' : 'flex-end', padding: isWide ? 24 : 0 }]}>
+          <View style={[styles.modalCard, modalBoxStyle, theme.shadowStrong]}>
             <Text style={[styles.modalTitle, { color: theme.text }]}>Smart Parse, Split &amp; Note</Text>
-            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Quick Type (auto-fills amount &amp; category)</Text>
-            <TextInput
-              style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+            <InputField
+              label="Quick Type (auto-fills amount & category)"
               placeholder='e.g. "240 coffee upi"'
-              placeholderTextColor={theme.textSubtle}
               value={quickText}
               onChangeText={applyQuickText}
+              theme={theme}
+              style={{ marginBottom: 10 }}
             />
-            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>My Share Only (for split bills)</Text>
-            <TextInput
-              style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+            <InputField
+              label="My Share Only (for split bills)"
               keyboardType="numeric"
               placeholder="Leave blank if full amount is yours"
-              placeholderTextColor={theme.textSubtle}
               value={myShare}
               onChangeText={setMyShare}
+              theme={theme}
+              style={{ marginBottom: 10 }}
             />
-            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Date (yyyy-mm-dd)</Text>
-            <TextInput
-              style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+            <InputField
+              label="Date (yyyy-mm-dd)"
               value={date}
               onChangeText={setDate}
+              theme={theme}
+              style={{ marginBottom: 10 }}
             />
-            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Description</Text>
-            <TextInput
-              style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+            <InputField
+              label="Description"
               placeholder="Optional note"
-              placeholderTextColor={theme.textSubtle}
               value={description}
               onChangeText={setDescription}
+              theme={theme}
+              style={{ marginBottom: 14 }}
             />
-            <Pressable style={[styles.doneBtn, { backgroundColor: theme.emerald }]} onPress={() => setDetailsOpen(false)}>
-              <Text style={styles.saveBtnText}>Done</Text>
-            </Pressable>
+            <AppButton title="Done" variant="emerald" size="lg" onPress={() => setDetailsOpen(false)} theme={theme} />
           </View>
         </View>
       </Modal>
+
       {/* Auto SMS Reader Modal */}
-      <Modal visible={smsOpen} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: theme.surface, maxHeight: '85%' }]}>
+      <Modal visible={smsOpen} transparent animationType="fade" onRequestClose={() => setSmsOpen(false)}>
+        <View style={[styles.modalOverlay, { backgroundColor: theme.overlay, justifyContent: isWide ? 'center' : 'flex-end', padding: isWide ? 24 : 0 }]}>
+          <View style={[styles.modalCard, modalBoxStyle, { maxHeight: '88%' }, theme.shadowStrong]}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <Text style={[styles.modalTitle, { color: theme.text, marginBottom: 0 }]}>Auto-Read Bank / UPI SMS</Text>
               {onReadClipboard ? (
-                <Pressable
+                <AppButton
+                  title="Paste Clipboard"
+                  variant="soft"
+                  size="sm"
                   onPress={async () => {
                     const clip = await onReadClipboard();
                     if (clip) setSmsText((prev) => (prev ? `${prev}\n\n${clip}` : clip));
                   }}
-                  style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99, backgroundColor: theme.emeraldSoft }}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.emerald }}>Paste Clipboard</Text>
-                </Pressable>
+                  theme={theme}
+                />
               ) : null}
             </View>
-            <Text style={{ fontSize: 12, color: theme.textMuted, marginBottom: 8 }}>
+            <Text style={{ fontSize: 12, color: theme.textMuted, marginBottom: 10 }}>
               Paste one or more bank SMS alerts (separate multiple with a blank line). OTPs &amp; credits are skipped automatically.
             </Text>
-            <TextInput
-              style={[
-                styles.input,
-                { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text, minHeight: 84, textAlignVertical: 'top' },
-              ]}
+            <InputField
               multiline
               placeholder="Paste bank or UPI debit SMS here..."
-              placeholderTextColor={theme.textSubtle}
               value={smsText}
               onChangeText={setSmsText}
+              theme={theme}
             />
-            <ScrollView style={{ maxHeight: 170, marginTop: 8 }}>
+            <ScrollView style={{ maxHeight: 190, marginTop: 10 }}>
               {parsedSmsList.map((item, idx) => (
                 <View
                   key={idx}
@@ -558,39 +749,34 @@ export function AddScreen({
                     </Text>
                   ) : (
                     <Text style={{ fontSize: 12, color: theme.text, fontWeight: '700', lineHeight: 17 }}>
-                      ✓ {currencySymbol}{item.transaction.amount} • Where: {item.transaction.merchant}
+                      ✓ {currencySymbol}
+                      {item.transaction.amount} • Where: {item.transaction.merchant}
                       {'\n'}Why: {item.transaction.category}
-                      {item.transaction.subCategory ? ` › ${item.transaction.subCategory}` : ''} • {item.transaction.txTime || item.transaction.date} ({item.transaction.paymentMode})
+                      {item.transaction.subCategory ? ` › ${item.transaction.subCategory}` : ''} •{' '}
+                      {item.transaction.txTime || item.transaction.date} ({item.transaction.paymentMode})
                     </Text>
                   )}
                 </View>
               ))}
             </ScrollView>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-              <Pressable
-                style={[styles.doneBtn, { flex: 1, marginTop: 0, backgroundColor: theme.surfaceAlt }]}
-                onPress={() => setSmsOpen(false)}
-              >
-                <Text style={{ color: theme.textMuted, fontWeight: '800' }}>Close</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.doneBtn, { flex: 2, marginTop: 0, backgroundColor: theme.primary }]}
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              <AppButton title="Close" variant="secondary" onPress={() => setSmsOpen(false)} theme={theme} style={{ flex: 1 }} />
+              <AppButton
+                title={saving ? 'Logging...' : `Auto-Log (${parsedSmsList.filter((x) => !x.ignored).length})`}
+                loading={saving}
                 onPress={handleSaveParsedSms}
-                disabled={saving}
-              >
-                <Text style={styles.saveBtnText}>
-                  {saving ? 'Logging...' : `Auto-Log (${parsedSmsList.filter((x) => !x.ignored).length})`}
-                </Text>
-              </Pressable>
+                theme={theme}
+                style={{ flex: 2 }}
+              />
             </View>
           </View>
         </View>
       </Modal>
 
       {/* Custom Category / Sub-Category / Payment Type Modal */}
-      <Modal visible={Boolean(customModal)} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: theme.surface }]}>
+      <Modal visible={Boolean(customModal)} transparent animationType="fade" onRequestClose={() => setCustomModal('')}>
+        <View style={[styles.modalOverlay, { backgroundColor: theme.overlay, justifyContent: isWide ? 'center' : 'flex-end', padding: isWide ? 24 : 0 }]}>
+          <View style={[styles.modalCard, modalBoxStyle, theme.shadowStrong]}>
             <Text style={[styles.modalTitle, { color: theme.text }]}>
               {customModal === 'category'
                 ? 'New Custom Category'
@@ -600,75 +786,72 @@ export function AddScreen({
             </Text>
 
             {customModal === 'category' ? (
-              <>
-                <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Category Name</Text>
-                <TextInput
-                  style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+              <View style={{ gap: 12 }}>
+                <InputField
+                  label="Category Name"
                   placeholder="e.g. Pets, Education, Freelance"
-                  placeholderTextColor={theme.textSubtle}
                   value={newCatName}
                   onChangeText={setNewCatName}
+                  theme={theme}
                 />
-                <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Type</Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {['Expense', 'Investment'].map((tp) => {
-                    const active = newCatType === tp;
-                    return (
-                      <Pressable
-                        key={tp}
-                        onPress={() => setNewCatType(tp)}
-                        style={[
-                          styles.miniChip,
-                          { backgroundColor: active ? theme.primary : theme.surfaceAlt, borderColor: active ? theme.primary : theme.border },
-                        ]}
-                      >
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.textMuted }}>{tp}</Text>
-                      </Pressable>
-                    );
-                  })}
+                <View>
+                  <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Type</Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    {['Expense', 'Investment'].map((tp) => {
+                      const active = newCatType === tp;
+                      return (
+                        <Pressable
+                          key={tp}
+                          onPress={() => setNewCatType(tp)}
+                          style={[
+                            styles.miniChip,
+                            {
+                              backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                              borderColor: active ? theme.primary : theme.border,
+                            },
+                            webCursor,
+                          ]}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.textMuted }}>
+                            {tp}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
                 </View>
-                <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Sub-categories (optional, comma separated)</Text>
-                <TextInput
-                  style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+                <InputField
+                  label="Sub-categories (optional, comma separated)"
                   placeholder="e.g. Vet, Grooming, Food"
-                  placeholderTextColor={theme.textSubtle}
                   value={newCatSubs}
                   onChangeText={setNewCatSubs}
+                  theme={theme}
                 />
-              </>
+              </View>
             ) : customModal === 'subcategory' ? (
-              <>
-                <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Sub-category Name</Text>
-                <TextInput
-                  style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
-                  placeholder="e.g. Tea, Fine Dining, Parking"
-                  placeholderTextColor={theme.textSubtle}
-                  value={newSubName}
-                  onChangeText={setNewSubName}
-                />
-              </>
+              <InputField
+                label="Sub-category Name"
+                placeholder="e.g. Tea, Fine Dining, Parking"
+                value={newSubName}
+                onChangeText={setNewSubName}
+                theme={theme}
+              />
             ) : (
-              <>
-                <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Payment Type Name</Text>
-                <TextInput
-                  style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
-                  placeholder="e.g. HDFC Credit Card, GPay, Sodexo"
-                  placeholderTextColor={theme.textSubtle}
-                  value={newPmName}
-                  onChangeText={setNewPmName}
-                />
-              </>
+              <InputField
+                label="Payment Type Name"
+                placeholder="e.g. HDFC Credit Card, GPay, Sodexo"
+                value={newPmName}
+                onChangeText={setNewPmName}
+                theme={theme}
+              />
             )}
 
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
-              <Pressable
-                style={[styles.doneBtn, { flex: 1, marginTop: 0, backgroundColor: theme.surfaceAlt }]}
-                onPress={() => setCustomModal('')}
-              >
-                <Text style={{ color: theme.textMuted, fontWeight: '800' }}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.doneBtn, { flex: 2, marginTop: 0, backgroundColor: theme.emerald }]}
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
+              <AppButton title="Cancel" variant="secondary" onPress={() => setCustomModal('')} theme={theme} style={{ flex: 1 }} />
+              <AppButton
+                title="Save to Account"
+                variant="emerald"
+                loading={saving}
                 onPress={
                   customModal === 'category'
                     ? handleCreateCategory
@@ -676,10 +859,9 @@ export function AddScreen({
                       ? handleCreateSubCategory
                       : handleCreatePaymentMethod
                 }
-                disabled={saving}
-              >
-                <Text style={styles.saveBtnText}>{saving ? 'Saving...' : 'Save to Account'}</Text>
-              </Pressable>
+                theme={theme}
+                style={{ flex: 1.8 }}
+              />
             </View>
           </View>
         </View>
@@ -689,32 +871,24 @@ export function AddScreen({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12 },
-  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  segWrap: { flexDirection: 'row', padding: 3, borderRadius: 12, borderWidth: 1 },
-  segBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9 },
-  segText: { fontSize: 11, fontWeight: '700' },
-  detailPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 99 },
-  amountHero: { alignItems: 'center', justifyContent: 'center', paddingVertical: 10 },
-  amountLabel: { fontSize: 12, fontWeight: '700', marginBottom: 4 },
-  amountRow: { flexDirection: 'row', alignItems: 'center' },
-  currency: { fontSize: 28, fontWeight: '800', marginRight: 6 },
-  amountDigits: { fontSize: 42, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  catScroll: { gap: 8, paddingBottom: 8, alignItems: 'center', flexShrink: 0 },
-  catPill: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99, borderWidth: 1 },
-  subScroll: { gap: 6, paddingBottom: 8, alignItems: 'center', flexShrink: 0 },
-  metaScroll: { gap: 7, paddingBottom: 8, alignItems: 'center', flexShrink: 0 },
-  miniChip: { paddingHorizontal: 11, paddingVertical: 6, borderRadius: 99, borderWidth: 1 },
-  descInput: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, borderWidth: 1, fontSize: 13, marginBottom: 8 },
-  keypadGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 7, marginTop: 'auto', marginBottom: 10 },
-  keyBtn: { width: '31.8%', height: 46, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  keyText: { fontSize: 21, fontWeight: '700' },
-  saveBtn: { flexDirection: 'row', gap: 8, paddingVertical: 14, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  saveBtnText: { color: '#fff', fontWeight: '800', fontSize: 16 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' },
-  modalCard: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
-  modalTitle: { fontSize: 18, fontWeight: '800', marginBottom: 10 },
-  modalLabel: { fontSize: 12, fontWeight: '700', marginTop: 8, marginBottom: 5 },
-  input: { padding: 12, borderRadius: 12, borderWidth: 1 },
-  doneBtn: { marginTop: 16, paddingVertical: 14, borderRadius: 14, alignItems: 'center' },
+  container: { flex: 1 },
+  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  wideGrid: { flexDirection: 'row', alignItems: 'flex-start' },
+  amountHero: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 10 },
+  currency: { fontSize: 30, fontWeight: '900', marginRight: 6 },
+  amountDigits: { fontSize: 44, fontWeight: '900', fontVariant: ['tabular-nums'], letterSpacing: -1 },
+  cardTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  cardLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  inlineAction: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 99 },
+  hScroll: { gap: 8, alignItems: 'center' },
+  wrapChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, alignItems: 'center' },
+  catPill: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 99, borderWidth: 1 },
+  miniChip: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 99, borderWidth: 1 },
+  keypadGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 },
+  keyBtn: { width: '31.8%', height: 48, borderRadius: 13, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  keyText: { fontSize: 20, fontWeight: '800' },
+  modalOverlay: { flex: 1 },
+  modalCard: { borderWidth: 1, padding: 22 },
+  modalTitle: { fontSize: 18, fontWeight: '800', marginBottom: 14 },
+  modalLabel: { fontSize: 12, fontWeight: '700', marginBottom: 6 },
 });

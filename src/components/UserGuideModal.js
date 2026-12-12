@@ -1,83 +1,274 @@
-import React from 'react';
-import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { isNativeSmsSupported } from '../services/smsAutoReader';
+import { RADII, useResponsive, webCursor } from '../theme';
+import { AppButton, Badge } from './ui/AppPrimitives';
 
-export function UserGuideModal({ visible, onClose, theme, autoSmsEnabled, onEnableAutoSms }) {
+/**
+ * Lightweight animated mini-demo card (behaves like an inline GIF showing the action + navigation path).
+ */
+function AnimatedStepPreview({ type, theme }) {
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 950, useNativeDriver: false }),
+        Animated.timing(pulse, { toValue: 0, duration: 950, useNativeDriver: false }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  const slideX = pulse.interpolate({ inputRange: [0, 1], outputRange: [0, 8] });
+  const highlightOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] });
+
+  if (type === 'add') {
+    return (
+      <View style={[styles.demoCanvas, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <View style={styles.demoRow}>
+          <View style={[styles.demoPill, { backgroundColor: theme.primarySoft }]}>
+            <Ionicons name="add-circle" size={14} color={theme.primary} />
+            <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primary }}>₹240 • Food</Text>
+          </View>
+          <Ionicons name="arrow-forward" size={13} color={theme.textSubtle} />
+          <Animated.View
+            style={[
+              styles.demoPill,
+              {
+                backgroundColor: theme.emerald,
+                opacity: highlightOpacity,
+                transform: [{ translateX: slideX }],
+              },
+            ]}
+          >
+            <Ionicons name="checkmark" size={13} color="#fff" />
+            <Text style={{ fontSize: 11, fontWeight: '800', color: '#fff' }}>Saved</Text>
+          </Animated.View>
+        </View>
+      </View>
+    );
+  }
+
+  if (type === 'sms') {
+    return (
+      <View style={[styles.demoCanvas, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <View style={styles.demoRow}>
+          <View style={[styles.demoPill, { backgroundColor: theme.surfaceAlt }]}>
+            <Ionicons name="chatbubble-ellipses" size={13} color={theme.indigo} />
+            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>Bank SMS: ₹450 Swiggy</Text>
+          </View>
+          <Ionicons name="arrow-forward" size={13} color={theme.textSubtle} />
+          <Animated.View
+            style={[
+              styles.demoPill,
+              {
+                backgroundColor: theme.emeraldSoft,
+                borderColor: theme.emerald,
+                borderWidth: 1,
+                opacity: highlightOpacity,
+                transform: [{ translateX: slideX }],
+              },
+            ]}
+          >
+            <Text style={{ fontSize: 10, fontWeight: '800', color: theme.emerald }}>Auto-Logged ✓</Text>
+          </Animated.View>
+        </View>
+      </View>
+    );
+  }
+
+  if (type === 'budget') {
+    return (
+      <View style={[styles.demoCanvas, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+          <Text style={{ fontSize: 11, fontWeight: '800', color: theme.text }}>Safe-to-Spend Today</Text>
+          <Animated.Text style={{ fontSize: 11, fontWeight: '900', color: theme.emerald, opacity: highlightOpacity }}>
+            ₹1,250 / day
+          </Animated.Text>
+        </View>
+        <View style={{ height: 7, borderRadius: 99, backgroundColor: theme.surfaceAlt, overflow: 'hidden' }}>
+          <Animated.View
+            style={{
+              width: '64%',
+              height: 7,
+              borderRadius: 99,
+              backgroundColor: theme.primary,
+              opacity: highlightOpacity,
+            }}
+          />
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.demoCanvas, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      <View style={styles.demoRow}>
+        <View style={[styles.demoPill, { backgroundColor: theme.amberSoft }]}>
+          <Ionicons name="repeat" size={13} color={theme.amber} />
+          <Text style={{ fontSize: 10, fontWeight: '800', color: theme.amber }}>Netflix • Due Today</Text>
+        </View>
+        <Ionicons name="arrow-forward" size={13} color={theme.textSubtle} />
+        <Animated.View
+          style={[
+            styles.demoPill,
+            { backgroundColor: theme.primary, opacity: highlightOpacity, transform: [{ translateX: slideX }] },
+          ]}
+        >
+          <Text style={{ fontSize: 10, fontWeight: '800', color: '#fff' }}>PRO Autopilot</Text>
+        </Animated.View>
+      </View>
+    </View>
+  );
+}
+
+export function UserGuideModal({
+  visible,
+  onClose,
+  theme,
+  autoSmsEnabled,
+  onEnableAutoSms,
+  onNavigate,
+}) {
+  const { isWide } = useResponsive();
+
   const steps = [
     {
-      icon: 'chatbubble-ellipses-outline',
-      color: theme.emerald,
-      bg: theme.emeraldSoft,
-      title: '1. Automatic SMS Expense Capture',
-      body:
-        'Finley reads bank/UPI debit SMS messages directly on your phone and automatically saves:\n'
-        + '• How much deducted (Amount ₹)\n'
-        + '• Why (Category › Sub-Category + Description)\n'
-        + '• Where (Merchant / Shop / UPI ID)\n'
-        + '• Timing (Exact Date + Time)\n'
-        + 'OTPs, reminders, and balance alerts are ignored automatically.',
+      preview: 'budget',
+      badge: 'STEP 1 • SETUP',
+      title: 'Set Income & Budgets',
+      nav: 'Home -> Start Setup (or Settings -> Budget Targets)',
+      actions: [
+        'Choose your currency and enter Monthly Income.',
+        'Pick a 50/30/20 split or set custom category limits.',
+      ],
+      ctaLabel: 'Go to Home',
+      target: 'home',
     },
     {
-      icon: 'shield-checkmark-outline',
-      color: theme.amber,
-      bg: theme.amberSoft,
-      title: '2. If Android Shows "App Was Denied Access"',
-      body:
-        'Android 13/14/15 restricts READ_SMS for APKs downloaded outside Play Store. Three ways to use it:\n'
-        + '• Option A (Zero permissions): Tap Share on any bank SMS -> pick Finley (auto-logs instantly!), OR copy an SMS & tap Clipboard on Home.\n'
-        + '• Option B (Unlock Settings): Open App Info -> tap ⋮ (top-right) -> "Allow restricted settings" -> Permissions -> SMS -> Allow.\n'
-        + '• Option C (USB / Play Store): Installing via Play Store or USB "adb install" unlocks automatic SMS with no warning.',
+      preview: 'add',
+      badge: 'STEP 2 • LOG EXPENSE',
+      title: 'Add Expenses in 3 Taps',
+      nav: 'Bottom Bar (+) / Sidebar New Transaction -> Save',
+      actions: [
+        'Enter amount, pick Category + Sub-category + Payment Type.',
+        'Add optional Where (merchant) and Why note before saving.',
+      ],
+      ctaLabel: 'Open Add Entry',
+      target: 'add',
     },
     {
-      icon: 'pricetags-outline',
-      color: theme.primary,
-      bg: theme.primarySoft,
-      title: '3. Custom Categories, Sub-Categories & Payment Types',
-      body:
-        'Your categories, sub-categories, and payment methods are personal to your account in PostgreSQL:\n'
-        + '• On the + Add tab, tap "+ New Category", "+ Sub-category", or "+ Payment" to add your own.\n'
-        + '• Type "Where" and "Why / Description" right above the keypad before tapping Save.',
+      preview: 'sms',
+      badge: 'STEP 3 • AUTO CAPTURE',
+      title: 'Automatic SMS Tracking (Android)',
+      nav: 'Settings -> Auto-Read SMS -> Allow (or Share SMS to Finley)',
+      actions: [
+        'Reads bank/UPI debit SMS automatically; OTPs are skipped.',
+        'Blocked by Android? App Info -> ⋮ -> Allow restricted settings.',
+      ],
+      ctaLabel: 'Open Settings',
+      target: 'settings',
     },
     {
-      icon: 'analytics-outline',
-      color: theme.indigo,
-      bg: theme.indigoSoft,
-      title: '4. Ledger, Search & Monthly Insights',
-      body:
-        '• Tap Ledger to see every transaction’s Where, Why, Date, Time, and Payment Type.\n'
-        + '• Tap any entry to edit or delete it.\n'
-        + '• Set your Monthly Salary & Warning Threshold in Settings to unlock Safe-to-Spend & Health Score.',
+      preview: 'recurring',
+      badge: 'STEP 4 • BILLS & PLANS',
+      title: 'Recurring Bills & Pro Plans',
+      nav: 'Settings -> Manage Plan / Recurring Bills',
+      actions: [
+        'Track SIPs, rent, and OTT subscriptions with renewal reminders.',
+        'Upgrade anytime via Razorpay or Stripe right inside the app.',
+      ],
+      ctaLabel: 'Open Bills Hub',
+      target: 'subscriptions',
     },
   ];
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View
+        style={[
+          styles.overlay,
+          {
+            backgroundColor: theme.overlay,
+            justifyContent: isWide ? 'center' : 'flex-end',
+            padding: isWide ? 24 : 0,
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.border,
+              borderRadius: isWide ? RADII.xl : 0,
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
+              maxWidth: 640,
+              width: '100%',
+              maxHeight: '90%',
+              alignSelf: 'center',
+            },
+            theme.shadowStrong,
+          ]}
+        >
           <View style={styles.header}>
             <View>
-              <Text style={[styles.title, { color: theme.text }]}>How to Use Finley</Text>
-              <Text style={{ fontSize: 12, color: theme.textMuted }}>Quick setup &amp; user guide</Text>
+              <Text style={[styles.title, { color: theme.text }]}>Quick Step Guide</Text>
+              <Text style={{ fontSize: 12, color: theme.textMuted }}>
+                Visual actions &amp; exact navigation paths
+              </Text>
             </View>
-            <Pressable onPress={onClose} hitSlop={10}>
+            <Pressable onPress={onClose} hitSlop={10} style={webCursor}>
               <Ionicons name="close-circle" size={26} color={theme.textMuted} />
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 460 }}>
+          <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 490 }}>
             {steps.map((s) => (
               <View
                 key={s.title}
                 style={[styles.stepCard, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
               >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-                  <View style={[styles.iconWrap, { backgroundColor: s.bg }]}>
-                    <Ionicons name={s.icon} size={18} color={s.color} />
-                  </View>
-                  <Text style={[styles.stepTitle, { color: theme.text }]}>{s.title}</Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <Badge label={s.badge} tone="primary" theme={theme} />
+                  {onNavigate ? (
+                    <Pressable
+                      onPress={() => {
+                        onClose();
+                        onNavigate(s.target);
+                      }}
+                      style={webCursor}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primary }}>
+                        {s.ctaLabel} ›
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </View>
-                <Text style={[styles.stepBody, { color: theme.textMuted }]}>{s.body}</Text>
+
+                <Text style={[styles.stepTitle, { color: theme.text }]}>{s.title}</Text>
+
+                <View style={[styles.navPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                  <Ionicons name="navigate-outline" size={13} color={theme.emerald} />
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: theme.text, flex: 1 }}>
+                    {s.nav}
+                  </Text>
+                </View>
+
+                <AnimatedStepPreview type={s.preview} theme={theme} />
+
+                <View style={{ gap: 4, marginTop: 8 }}>
+                  {s.actions.map((line) => (
+                    <View key={line} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+                      <Text style={{ fontSize: 12, color: theme.emerald, fontWeight: '900' }}>•</Text>
+                      <Text style={{ fontSize: 12, color: theme.textMuted, flex: 1, lineHeight: 17 }}>{line}</Text>
+                    </View>
+                  ))}
+                </View>
               </View>
             ))}
           </ScrollView>
@@ -85,26 +276,26 @@ export function UserGuideModal({ visible, onClose, theme, autoSmsEnabled, onEnab
           <View style={styles.actions}>
             {isNativeSmsSupported() && !autoSmsEnabled ? (
               <>
-                <Pressable
-                  style={[styles.btn, { flex: 1, backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border }]}
+                <AppButton
+                  title="Open App Info"
+                  variant="secondary"
                   onPress={() => Platform.OS !== 'web' && Linking.openSettings()}
-                >
-                  <Text style={{ color: theme.text, fontWeight: '800', fontSize: 13 }}>Open App Info</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.btn, { flex: 1.3, backgroundColor: theme.emerald }]}
+                  theme={theme}
+                  style={{ flex: 1 }}
+                />
+                <AppButton
+                  title="Enable Auto SMS"
+                  variant="emerald"
                   onPress={() => {
                     onClose();
                     onEnableAutoSms?.();
                   }}
-                >
-                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>Enable Auto SMS</Text>
-                </Pressable>
+                  theme={theme}
+                  style={{ flex: 1.3 }}
+                />
               </>
             ) : (
-              <Pressable style={[styles.btn, { flex: 1, backgroundColor: theme.primary }]} onPress={onClose}>
-                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>Got It</Text>
-              </Pressable>
+              <AppButton title="Got It" onPress={onClose} theme={theme} style={{ flex: 1 }} />
             )}
           </View>
         </View>
@@ -114,14 +305,40 @@ export function UserGuideModal({ visible, onClose, theme, autoSmsEnabled, onEnab
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.58)', justifyContent: 'flex-end' },
-  sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 24 },
+  overlay: { flex: 1 },
+  sheet: { borderWidth: 1, padding: 22, paddingBottom: 24 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
   title: { fontSize: 19, fontWeight: '900' },
-  stepCard: { padding: 12, borderRadius: 14, borderWidth: 1, marginBottom: 10 },
-  iconWrap: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  stepTitle: { flex: 1, fontSize: 14, fontWeight: '800' },
-  stepBody: { fontSize: 12, lineHeight: 18 },
-  actions: { flexDirection: 'row', gap: 10, marginTop: 12 },
-  btn: { paddingVertical: 13, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  stepCard: { padding: 14, borderRadius: 16, borderWidth: 1, marginBottom: 12 },
+  stepTitle: { fontSize: 15, fontWeight: '800', marginBottom: 8 },
+  navPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  demoCanvas: {
+    borderRadius: 11,
+    borderWidth: 1,
+    padding: 10,
+  },
+  demoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  demoPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 99,
+  },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 14 },
 });
