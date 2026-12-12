@@ -28,5 +28,6 @@ export const LOCAL_ENV = {
     apiKey: 'AIzaSyBpkwgu6einoJP71i7uoTO3sFxd2GvloMo',
     authDomain: 'expense-tracker-705c4.firebaseapp.com',
     projectId: 'expense-tracker-705c4',
+    googleWebClientId: '175143796490-hfgjj3nshogra693k3vts45mtl54c8g0.apps.googleusercontent.com',
   },
 };

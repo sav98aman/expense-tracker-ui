@@ -14,10 +14,11 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.finley.tracker"
+      "bundleIdentifier": "com.finley.expensetracker"
     },
     "android": {
-      "package": "com.finley.tracker",
+      "package": "com.finley.expensetracker",
+      "googleServicesFile": "./google-services.json",
       "versionCode": 5,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -31,6 +32,7 @@
     },
     "plugins": [
       "expo-notifications",
+      "react-native-nitro-google-signin",
       "./plugins/withAndroidSms",
       "./plugins/withAndroidPush",
       "./plugins/withPlayStoreSigning"

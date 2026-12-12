@@ -192,7 +192,7 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: theme.bg }]}
-      contentContainerStyle={{ paddingHorizontal: padX, paddingTop: isWide ? 20 : 12, paddingBottom: 34 }}
+      contentContainerStyle={{ paddingHorizontal: padX, paddingTop: isWide ? 20 : 12, paddingBottom: isWide ? 40 : 104 }}
     >
       {/* Header Row */}
       <View style={[styles.headerRow, { marginBottom: 14 }]}>
@@ -240,8 +240,8 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
 
       {/* ==================== OVERVIEW (BEGINNER) ==================== */}
       {level === 'beginner' && (
-        <View style={[isDesktop ? styles.bentoRow : undefined, { gap: gridGap, alignItems: 'flex-start' }]}>
-          <View style={isDesktop ? { flex: 1.15, gap: gridGap } : { gap: gridGap }}>
+        <View style={[isDesktop ? [styles.bentoRow, { alignItems: 'flex-start' }] : { width: '100%' }, { gap: gridGap }]}>
+          <View style={isDesktop ? { flex: 1.15, minWidth: 0, gap: gridGap } : { width: '100%', gap: gridGap }}>
             <Card theme={theme}>
               <SectionHeader
                 title="Category Spend Breakdown"
@@ -288,7 +288,7 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
             </Card>
           </View>
 
-          <View style={isDesktop ? { flex: 0.9, gap: gridGap } : { gap: gridGap, marginTop: gridGap }}>
+          <View style={isDesktop ? { flex: 0.9, minWidth: 0, gap: gridGap } : { width: '100%', gap: gridGap }}>
             <Card theme={theme}>
               <View style={styles.heroGaugeRow}>
                 <View style={{ flex: 1 }}>
@@ -427,8 +427,8 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
       {/* ==================== WEEK & MONTH + EXPENSE HEATMAP ==================== */}
       {level === 'intermediate' && (
         <View style={{ gap: gridGap }}>
-          <View style={[isDesktop ? styles.bentoRow : undefined, { gap: gridGap, alignItems: 'stretch' }]}>
-            <Card theme={theme} style={isDesktop ? { flex: 1.15 } : { marginBottom: gridGap }}>
+          <View style={[isDesktop ? [styles.bentoRow, { alignItems: 'stretch' }] : { width: '100%' }, { gap: gridGap }]}>
+            <Card theme={theme} style={isDesktop ? { flex: 1.15, minWidth: 0 } : { width: '100%' }}>
               <SectionHeader
                 title="Daily Expense Heatmap"
                 subtitle="Tap any day to inspect transactions"
@@ -763,8 +763,8 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
           </View>
 
           {/* Deep Analysis Row 1: Day-of-Week Pattern + Pareto 80/20 Concentration */}
-          <View style={[isDesktop ? styles.bentoRow : undefined, { gap: gridGap, alignItems: 'stretch' }]}>
-            <Card theme={theme} style={isDesktop ? { flex: 1 } : { marginBottom: gridGap }}>
+          <View style={[isDesktop ? [styles.bentoRow, { alignItems: 'stretch' }] : { width: '100%' }, { gap: gridGap }]}>
+            <Card theme={theme} style={isDesktop ? { flex: 1, minWidth: 0 } : { width: '100%' }}>
               <SectionHeader
                 title="Day-of-Week Burn Pattern"
                 subtitle="Which days of the week drive your spending"
@@ -864,8 +864,8 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
           </View>
 
           {/* Deep Analysis Row 2: Happiness ROI (with Untagged clarity) + Wealth XIRR Simulator */}
-          <View style={[isDesktop ? styles.bentoRow : undefined, { gap: gridGap, alignItems: 'stretch' }]}>
-            <Card theme={theme} style={isDesktop ? { flex: 1 } : { marginBottom: gridGap }}>
+          <View style={[isDesktop ? [styles.bentoRow, { alignItems: 'stretch' }] : { width: '100%' }, { gap: gridGap }]}>
+            <Card theme={theme} style={isDesktop ? { flex: 1, minWidth: 0 } : { width: '100%' }}>
               <SectionHeader title="Happiness ROI (Worth It?)" subtitle="Spend categorized by emotional tag" theme={theme} />
               {[
                 { label: 'Essential', val: analytics.moodTotals.Essential, color: theme.indigo },

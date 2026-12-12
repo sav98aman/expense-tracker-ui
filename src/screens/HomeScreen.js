@@ -571,7 +571,7 @@ export function HomeScreen({
       ) : null}
 
       {/* Bento Row 2: Active Category Budgets + Recent Ledger Snapshot on Desktop */}
-      <View style={[isDesktop ? styles.bentoRow : undefined, { gap: gridGap, alignItems: 'flex-start' }]}>
+      <View style={[isDesktop ? [styles.bentoRow, { alignItems: 'flex-start' }] : { width: '100%' }, { gap: gridGap }]}>
         <View style={isDesktop ? { flex: 1.55, minWidth: 0 } : { width: '100%' }}>
           <SectionHeader
             title={filterMode === 'All' ? 'Budget Envelopes' : `${filterMode} Envelopes`}

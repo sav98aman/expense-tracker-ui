@@ -13,10 +13,10 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { ENV_CONFIG } from '../config/env';
 import { api } from '../services/api';
 import { auth, isFirebaseConfigured } from '../services/firebase';
+import { signInWithGoogle } from '../services/googleSignIn';
 import { setSession } from '../services/session';
 import { RADII, useResponsive, webCursor } from '../theme';
 import { getCurrencySymbol } from '../utils/format';
@@ -207,16 +207,19 @@ export function LoginScreen({ theme, onSessionLogin }) {
       setError('Google sign-in is not configured in this environment.');
       return;
     }
-    if (Platform.OS !== 'web') {
-      setError('Please sign in with Email & Password below.');
-      return;
-    }
     setError('');
     setLoading(true);
     try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      await signInWithPopup(auth, provider);
+      const result = await signInWithGoogle(auth);
+      if (result?.cancelled) return;
+      const signedInUser = result?.user;
+      if (!signedInUser) {
+        throw new Error('Google sign-in completed without a Firebase user. Please try again.');
+      }
+
+      // Update the app's session immediately as well as relying on Firebase's
+      // auth-state listener, so native sign-in leaves the login screen reliably.
+      onSessionLogin?.(signedInUser);
     } catch (err) {
       setError(err.message || 'Google sign-in failed. Please try again.');
     } finally {
@@ -412,7 +415,7 @@ export function LoginScreen({ theme, onSessionLogin }) {
                 />
               ) : null}
 
-              {Platform.OS === 'web' ? (
+              {Platform.OS === 'web' || Platform.OS === 'android' ? (
                 <>
                   <Pressable
                     onPress={handleGoogleLogin}

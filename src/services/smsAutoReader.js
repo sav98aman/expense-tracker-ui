@@ -15,6 +15,24 @@ export function isNativeSmsSupported() {
   return Platform.OS === 'android' && Boolean(FinleySms);
 }
 
+export async function hasSmsConsent(uid) {
+  if (!isNativeSmsSupported() || !uid || typeof FinleySms.hasSmsConsent !== 'function') return false;
+  try {
+    return Boolean(await FinleySms.hasSmsConsent(uid));
+  } catch {
+    return false;
+  }
+}
+
+export async function setSmsConsent(uid, granted) {
+  if (!isNativeSmsSupported() || !uid || typeof FinleySms.setSmsConsent !== 'function') return false;
+  try {
+    return Boolean(await FinleySms.setSmsConsent(uid, Boolean(granted)));
+  } catch {
+    return false;
+  }
+}
+
 export async function requestSmsPermission() {
   if (Platform.OS !== 'android') {
     return { granted: false, reason: 'Automatic SMS reading is only supported on Android.' };
@@ -119,7 +137,7 @@ export async function scanInboxAndAutoLog({ categories, existingIds, saveTx, onF
 }
 
 export function subscribeToIncomingSms({ categories, existingIds, saveTx, onAfterAdd, onStatus }) {
-  if (!isNativeSmsSupported()) return () => {};
+  if (!isNativeSmsSupported()) return () => { };
   FinleySms.startListening();
   const emitter = new NativeEventEmitter(FinleySms);
   const sub = emitter.addListener('FinleySmsReceived', async (sms) => {

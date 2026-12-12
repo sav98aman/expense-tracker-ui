@@ -190,6 +190,7 @@ export function SettingsScreen({
   autoSmsEnabled,
   smsStatusMsg,
   onEnableAutoSms,
+  onDisableAutoSms,
   onScanSmsNow,
   onReadClipboardSms,
   onOpenGuide,
@@ -1191,6 +1192,16 @@ export function SettingsScreen({
           onPress={() => (autoSmsEnabled ? onScanSmsNow?.() : onEnableAutoSms?.())}
           theme={theme}
         />
+
+        {isNativeSmsSupported() && autoSmsEnabled ? (
+          <AppButton
+            title="Turn Off Automatic SMS Capture"
+            variant="secondary"
+            onPress={onDisableAutoSms}
+            theme={theme}
+            style={{ marginTop: 8 }}
+          />
+        ) : null}
 
         {isNativeSmsSupported() && !autoSmsEnabled ? (
           <View style={{ gap: 8, marginTop: 8 }}>

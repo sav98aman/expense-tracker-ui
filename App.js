@@ -3,7 +3,9 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   Linking,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -33,10 +35,12 @@ import {
 import {
   checkSmsPermissionGranted,
   consumeSharedSmsText,
+  hasSmsConsent,
   isNativeSmsSupported,
   parseAndSaveSharedSms,
   readClipboardText,
   requestSmsPermission,
+  setSmsConsent,
   scanInboxAndAutoLog,
   subscribeToIncomingSms,
 } from './src/services/smsAutoReader';
@@ -72,6 +76,7 @@ export default function App() {
   const [sessionUser, setSessionUser] = useState(() => getSessionUser());
   const [sessionLoaded, setSessionLoaded] = useState(Platform.OS === 'web');
   const [tab, setTab] = useState('home');
+  const tabHistoryRef = useRef([]);
   const [monthKey, setMonthKey] = useState(() => todayIsoDate().slice(0, 7));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -79,6 +84,9 @@ export default function App() {
   const [stealth, setStealth] = useState(false);
   const [undoId, setUndoId] = useState('');
   const [autoSmsEnabled, setAutoSmsEnabled] = useState(false);
+  const [smsDisclosureOpen, setSmsDisclosureOpen] = useState(false);
+  const [smsConsentAccepted, setSmsConsentAccepted] = useState(false);
+  const [smsConsentReady, setSmsConsentReady] = useState(false);
   const [smsStatusMsg, setSmsStatusMsg] = useState('');
   const [smsToast, setSmsToast] = useState('');
   const [guideOpen, setGuideOpen] = useState(false);
@@ -101,6 +109,83 @@ export default function App() {
   const theme = getTheme();
 
   const activeUser = user || sessionUser;
+
+  useEffect(() => {
+    let active = true;
+    setSmsConsentAccepted(false);
+    setSmsConsentReady(false);
+    if (!activeUser?.uid || !isNativeSmsSupported()) {
+      setSmsConsentReady(true);
+      return () => {
+        active = false;
+      };
+    }
+    hasSmsConsent(activeUser.uid)
+      .then((accepted) => {
+        if (active) setSmsConsentAccepted(accepted);
+      })
+      .finally(() => {
+        if (active) setSmsConsentReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeUser?.uid]);
+
+  const navigateToTab = useCallback((nextTab) => {
+    setTab((currentTab) => {
+      if (currentTab !== nextTab) {
+        tabHistoryRef.current.push(currentTab);
+      }
+      return nextTab;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (smsDisclosureOpen) {
+        setSmsDisclosureOpen(false);
+        return true;
+      }
+      const onboardingVisible = onboardingOpen || Boolean(
+        data &&
+          activeUser?.uid &&
+          !data.user?.quickSetupDone &&
+          Number(data.settings?.MonthlySalary || 0) <= 0 &&
+          onboardingDismissedForUid !== activeUser.uid
+      );
+      if (onboardingVisible) {
+        setOnboardingOpen(false);
+        setOnboardingDismissedForUid(activeUser?.uid || 'done');
+        return true;
+      }
+      if (categoriesModalOpen) {
+        setCategoriesModalOpen(false);
+        return true;
+      }
+      if (guideOpen) {
+        setGuideOpen(false);
+        return true;
+      }
+      if (subsModalTab) {
+        setUpgradeGateNotice(null);
+        setSubsModalTab(null);
+        return true;
+      }
+      const previousTab = tabHistoryRef.current.pop();
+      if (previousTab) {
+        setTab(previousTab);
+        return true;
+      }
+      if (tab !== 'home') {
+        setTab('home');
+        return true;
+      }
+      return false;
+    });
+    return () => subscription.remove();
+  }, [activeUser?.uid, categoriesModalOpen, data, guideOpen, onboardingDismissedForUid, onboardingOpen, smsDisclosureOpen, subsModalTab, tab]);
 
   useEffect(() => {
     return subscribeAuthExpired(() => {
@@ -284,6 +369,11 @@ export default function App() {
 
   useEffect(() => {
     if (!isNativeSmsSupported()) return;
+    if (!smsConsentReady) return;
+    if (!smsConsentAccepted) {
+      setAutoSmsEnabled(false);
+      return;
+    }
     const syncPerm = () => {
       checkSmsPermissionGranted().then((ok) => {
         if (ok) {
@@ -299,12 +389,14 @@ export default function App() {
       if (nextState === 'active') syncPerm();
     });
     return () => sub.remove();
-  }, []);
+  }, [activeUser?.uid, smsConsentAccepted, smsConsentReady]);
 
   const runInboxScan = useCallback(
     async (prefix = '') => {
       const currData = dataRef.current;
-      if (scanningRef.current || !currData || !isNativeSmsSupported()) return { added: 0, scanned: 0 };
+      if (scanningRef.current || !currData || !isNativeSmsSupported() || !smsConsentAccepted) {
+        return { added: 0, scanned: 0 };
+      }
       scanningRef.current = true;
       try {
         const existingIds = seenSmsIdsRef.current;
@@ -337,12 +429,12 @@ export default function App() {
         scanningRef.current = false;
       }
     },
-    [loadBootstrap, monthKey]
+    [loadBootstrap, monthKey, smsConsentAccepted]
   );
 
   const hasData = Boolean(data);
   useEffect(() => {
-    if (!autoSmsEnabled || !hasData || !isNativeSmsSupported()) return;
+    if (!autoSmsEnabled || !smsConsentAccepted || !hasData || !isNativeSmsSupported()) return;
     const currData = dataRef.current;
     if (!currData) return;
     const existingIds = seenSmsIdsRef.current;
@@ -371,7 +463,7 @@ export default function App() {
       unsubscribeSms();
       appSub.remove();
     };
-  }, [autoSmsEnabled, hasData, loadBootstrap, monthKey, runInboxScan]);
+  }, [autoSmsEnabled, hasData, loadBootstrap, monthKey, runInboxScan, smsConsentAccepted]);
 
   useEffect(() => {
     if (!hasData) return;
@@ -401,7 +493,7 @@ export default function App() {
         if (target === 'subscriptions') {
           setSubsModalTab('recurring');
         } else if (target === 'expenses' || target === 'insights' || target === 'home') {
-          setTab(target);
+          navigateToTab(target);
         }
       },
     });
@@ -484,7 +576,19 @@ export default function App() {
     }
   }
 
-  async function handleEnableAutoSms() {
+  function handleEnableAutoSms() {
+    setSmsDisclosureOpen(true);
+  }
+
+  async function handleConfirmSmsDisclosure() {
+    setSmsDisclosureOpen(false);
+    if (!activeUser?.uid) return;
+    const savedConsent = await setSmsConsent(activeUser.uid, true);
+    if (!savedConsent) {
+      setSmsStatusMsg('Could not save SMS consent on this build. Please install the latest Finley APK and try again.');
+      return;
+    }
+    setSmsConsentAccepted(true);
     const res = await requestSmsPermission();
     setSmsStatusMsg(res.reason);
     if (!res.granted) {
@@ -502,11 +606,22 @@ export default function App() {
       return;
     }
     setAutoSmsEnabled(true);
-    if (data) await runInboxScan('Enabled! ');
+  }
+
+  async function handleDisableAutoSms() {
+    if (!activeUser?.uid) return;
+    const saved = await setSmsConsent(activeUser.uid, false);
+    if (!saved) {
+      setSmsStatusMsg('Could not update SMS consent on this build. Please install the latest Finley APK and try again.');
+      return;
+    }
+    setSmsConsentAccepted(false);
+    setAutoSmsEnabled(false);
+    setSmsStatusMsg('Automatic SMS capture is off. You can still import a message using copy or share.');
   }
 
   async function handleScanSmsNow() {
-    if (!data) return;
+    if (!data || !smsConsentAccepted) return;
     await runInboxScan('Manual scan: ');
   }
 
@@ -542,6 +657,64 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
         <StatusBar style="dark" />
+        <Modal
+          visible={smsDisclosureOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setSmsDisclosureOpen(false)}
+        >
+          <View style={{ flex: 1, justifyContent: 'center', padding: 22, backgroundColor: '#0008' }}>
+            <View
+              style={{
+                width: '100%',
+                maxWidth: 480,
+                alignSelf: 'center',
+                padding: 22,
+                borderRadius: 22,
+                backgroundColor: theme.surface,
+                borderWidth: 1,
+                borderColor: theme.border,
+                ...theme.shadowStrong,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                <Ionicons name="chatbubble-ellipses-outline" size={22} color={theme.primary} />
+                <Text style={{ flex: 1, fontSize: 18, fontWeight: '900', color: theme.text }}>
+                  How Finley uses SMS
+                </Text>
+              </View>
+              <Text style={{ fontSize: 13, lineHeight: 19, color: theme.textMuted }}>
+                Automatic capture is optional. If you enable it, Finley reads SMS message text and time to find bank and UPI transaction alerts.
+              </Text>
+              <View style={{ gap: 9, marginTop: 12 }}>
+                <Text style={{ fontSize: 13, lineHeight: 19, color: theme.text }}>
+                  • Inbox scans check up to 100 messages from the last 7 days on this device. Matching transaction details are saved to your Finley account.
+                </Text>
+                <Text style={{ fontSize: 13, lineHeight: 19, color: theme.text }}>
+                  • While enabled, incoming debit-like SMS text may be sent securely to Finley’s server for parsing. Parsed transaction details are saved to your account for syncing.
+                </Text>
+                <Text style={{ fontSize: 13, lineHeight: 19, color: theme.text }}>
+                  • You can decline and use manual entry, or copy/share an SMS to Finley without granting SMS access. You can revoke SMS access in Android Settings.
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
+                <AppButton
+                  title="Not Now"
+                  variant="secondary"
+                  onPress={() => setSmsDisclosureOpen(false)}
+                  theme={theme}
+                  style={{ flex: 1 }}
+                />
+                <AppButton
+                  title="Agree & Continue"
+                  onPress={handleConfirmSmsDisclosure}
+                  theme={theme}
+                  style={{ flex: 1 }}
+                />
+              </View>
+            </View>
+          </View>
+        </Modal>
         {forceUpdateBlocked ? (
           <SplashScreen theme={theme} appUpdate={appUpdate} />
         ) : !activeUser ? (
@@ -598,7 +771,7 @@ export default function App() {
             theme={theme}
             tab={tab}
             tabs={tabs}
-            onSelectTab={setTab}
+            onSelectTab={navigateToTab}
             user={activeUser}
             dbUser={data.user}
             subscription={data.subscription}
@@ -664,9 +837,9 @@ export default function App() {
                   onToggleStealth={() => setStealth((s) => !s)}
                   refreshing={loading}
                   onRefresh={() => loadBootstrap(monthKey)}
-                  onOpenAdd={() => setTab('add')}
-                  onOpenLedger={() => setTab('expenses')}
-                  onOpenInsights={() => setTab('insights')}
+                  onOpenAdd={() => navigateToTab('add')}
+                  onOpenLedger={() => navigateToTab('expenses')}
+                  onOpenInsights={() => navigateToTab('insights')}
                   onOpenQuickSetup={() => setOnboardingOpen(true)}
                   autoSmsEnabled={autoSmsEnabled}
                   onEnableAutoSms={handleEnableAutoSms}
@@ -728,6 +901,7 @@ export default function App() {
                   autoSmsEnabled={autoSmsEnabled}
                   smsStatusMsg={smsStatusMsg}
                   onEnableAutoSms={handleEnableAutoSms}
+                  onDisableAutoSms={handleDisableAutoSms}
                   onScanSmsNow={handleScanSmsNow}
                   onReadClipboardSms={handleReadClipboardSms}
                   onOpenGuide={() => setGuideOpen(true)}
@@ -759,7 +933,7 @@ export default function App() {
               onEnableAutoSms={handleEnableAutoSms}
               onNavigate={(target) => {
                 if (target === 'subscriptions') setSubsModalTab('recurring');
-                else setTab(target);
+                else navigateToTab(target);
               }}
             />
 
@@ -821,7 +995,7 @@ export default function App() {
               <Pressable
                 onPress={() => {
                   setSmsToast('');
-                  setTab('expenses');
+                  navigateToTab('expenses');
                 }}
                 style={[styles.floatingToast, { backgroundColor: theme.emerald }, theme.shadowStrong, webCursor]}
               >
@@ -861,7 +1035,7 @@ export default function App() {
                         key={t.key}
                         onPress={() => {
                           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-                          setTab('add');
+                          navigateToTab('add');
                         }}
                         style={styles.addWrap}
                       >
@@ -882,7 +1056,7 @@ export default function App() {
                       key={t.key}
                       onPress={() => {
                         Haptics.selectionAsync().catch(() => {});
-                        setTab(t.key);
+                        navigateToTab(t.key);
                       }}
                       style={styles.tabItem}
                     >

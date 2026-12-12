@@ -67,8 +67,8 @@ export function DonutChart({ items = [], settings, stealth, theme }) {
   const nonZero = items.filter((i) => i.value > 0);
   const total = Math.max(1, nonZero.reduce((s, i) => s + i.value, 0));
 
-  const size = 172;
-  const strokeWidth = 22;
+  const size = 152;
+  const strokeWidth = 20;
   const r = (size - strokeWidth) / 2;
   const c = 2 * Math.PI * r;
 
@@ -174,11 +174,16 @@ export function DonutChart({ items = [], settings, stealth, theme }) {
                 ]}
               >
                 <View style={[styles.legendDot, { backgroundColor: seg.color }]} />
-                <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', color: theme.text }} numberOfLines={1}>
-                  {seg.label}
-                </Text>
-                <Text style={{ fontSize: 11.5, fontWeight: '700', color: theme.textMuted, fontVariant: ['tabular-nums'] }}>
-                  {formatMoney(seg.value, settings, stealth)} • {seg.pct === 0 && seg.value > 0 ? '<1%' : `${seg.pct}%`}
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }} numberOfLines={1}>
+                    {seg.label}
+                  </Text>
+                  <Text style={{ fontSize: 10.5, fontWeight: '600', color: theme.textMuted, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+                    {formatMoney(seg.value, settings, stealth)}
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: seg.color, fontVariant: ['tabular-nums'] }}>
+                  {seg.pct === 0 && seg.value > 0 ? '<1%' : `${seg.pct}%`}
                 </Text>
               </Pressable>
             );

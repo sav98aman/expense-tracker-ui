@@ -66,10 +66,13 @@ export async function registerAndroidFcmDevice({ requestPermissionIfPrompted = t
   configureForegroundNotificationHandler();
   await setupAndroidNotificationChannels();
 
+  let resolvedPermissionStatus = 'undetermined';
   try {
     let perms = await Notifications.getPermissionsAsync();
+    resolvedPermissionStatus = perms.status || 'undetermined';
     if (perms.status !== 'granted' && requestPermissionIfPrompted) {
       perms = await Notifications.requestPermissionsAsync();
+      resolvedPermissionStatus = perms.status || 'denied';
     }
     if (perms.status !== 'granted') {
       return {
@@ -90,7 +93,7 @@ export async function registerAndroidFcmDevice({ requestPermissionIfPrompted = t
         registered: false,
         needsGoogleServices: true,
         permissionStatus: perms.status || 'granted',
-        reason: 'No native FCM token returned. Ensure real google-services.json is included in the Android build.',
+        reason: 'No native FCM token returned. Ensure real google-services.json is included in expense-tracker-ui/.',
       };
     }
 
@@ -116,9 +119,9 @@ export async function registerAndroidFcmDevice({ requestPermissionIfPrompted = t
       registered: false,
       needsGoogleServices: missingGoogleServices,
       error: !missingGoogleServices,
-      permissionStatus: 'error',
+      permissionStatus: resolvedPermissionStatus,
       reason: missingGoogleServices
-        ? 'Missing mobile/google-services.json for Firebase Messaging in this Android build.'
+        ? 'Missing google-services.json in expense-tracker-ui/ for Firebase Messaging in this Android build.'
         : msg,
     };
   }

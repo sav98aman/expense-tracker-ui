@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Modal,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -10,7 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import * as WebBrowser from 'expo-web-browser';
+import { WebView } from 'react-native-webview';
 import { api } from '../services/api';
 import { ENV_CONFIG } from '../config/env';
 import { formatMoney } from '../utils/format';
@@ -57,6 +58,7 @@ export function SubscriptionsHubModal({
   const [confirmDeleteItem, setConfirmDeleteItem] = useState(null);
   const [confirmCancelPlan, setConfirmCancelPlan] = useState(false);
   const [rzpCheckoutOpen, setRzpCheckoutOpen] = useState(false);
+  const [mobileCheckoutUrl, setMobileCheckoutUrl] = useState('');
 
   const [showForm, setShowForm] = useState(false);
   const [recName, setRecName] = useState('');
@@ -231,43 +233,14 @@ export function SubscriptionsHubModal({
       return;
     }
 
-    // Mobile (Android / iOS): open inside an in-app browser sheet & auto-verify on return
+    // Keep mobile checkout inside Finley; external payment app intents still open through Android.
     if (checkout.checkoutUrl) {
       setBanner({
         type: 'ok',
-        text: 'Opening secure checkout...',
+        text: 'Secure checkout is ready.',
       });
-      try {
-        await WebBrowser.openBrowserAsync(checkout.checkoutUrl, {
-          presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
-          showTitle: true,
-        });
-        const verified = await api
-          .verifySubscriptionCheckout({
-            orderId: checkout.orderId,
-            providerOrderId: checkout.providerOrderId,
-          })
-          .catch(() => null);
-        if (verified?.verified) {
-          setSubOverview(verified.overview);
-          setPendingOrder(null);
-          setBanner({
-            type: 'ok',
-            text: `${verified.overview?.current?.planName || 'Pro'} membership is now ACTIVE!`,
-          });
-          await onRefreshBootstrap?.();
-        } else {
-          setBanner({
-            type: 'ok',
-            text: 'Returned from checkout. Tap "Verify Payment Status" if you completed payment.',
-          });
-        }
-      } catch {
-        setBanner({
-          type: 'ok',
-          text: 'Use the buttons below to re-open or verify your checkout.',
-        });
-      }
+      setMobileCheckoutUrl(checkout.checkoutUrl);
+      setRzpCheckoutOpen(true);
     }
   }
 
@@ -284,6 +257,8 @@ export function SubscriptionsHubModal({
       setPendingOrder(checkout);
       await launchCheckoutUi(checkout);
     } catch (err) {
+      setRzpCheckoutOpen(false);
+      setMobileCheckoutUrl('');
       setBanner({ type: 'err', text: err.message || 'Checkout initialization failed.' });
     } finally {
       setBusy(false);
@@ -302,6 +277,8 @@ export function SubscriptionsHubModal({
       });
       setSubOverview(res.overview);
       setPendingOrder(null);
+      setRzpCheckoutOpen(false);
+      setMobileCheckoutUrl('');
       setBanner({ type: 'ok', text: `${res.overview?.current?.planName || 'Pro'} membership is now ACTIVE!` });
       await onRefreshBootstrap?.();
     } catch (err) {
@@ -410,6 +387,7 @@ export function SubscriptionsHubModal({
   const isCurrencyUsd = settings.Currency === 'USD';
 
   return (
+    <>
     <Modal visible={visible && !rzpCheckoutOpen} transparent={isWide} animationType="fade" onRequestClose={onClose}>
       <View
         style={[
@@ -962,6 +940,76 @@ export function SubscriptionsHubModal({
         theme={theme}
       />
     </Modal>
+    <Modal
+      visible={Boolean(rzpCheckoutOpen && mobileCheckoutUrl)}
+      animationType="slide"
+      onRequestClose={() => {
+        setRzpCheckoutOpen(false);
+        setMobileCheckoutUrl('');
+      }}
+    >
+      <View style={{ flex: 1, backgroundColor: theme.bg }}>
+        <View
+          style={{
+            minHeight: 58,
+            paddingHorizontal: 16,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            borderBottomWidth: 1,
+            borderBottomColor: theme.border,
+            backgroundColor: theme.surface,
+          }}
+        >
+          <Text style={{ color: theme.text, fontSize: 16, fontWeight: '800' }}>Secure Checkout</Text>
+          <Pressable
+            onPress={() => {
+              setRzpCheckoutOpen(false);
+              setMobileCheckoutUrl('');
+            }}
+            hitSlop={10}
+            style={webCursor}
+          >
+            <Ionicons name="close" size={24} color={theme.textMuted} />
+          </Pressable>
+        </View>
+        <WebView
+          source={{ uri: mobileCheckoutUrl }}
+          javaScriptEnabled
+          domStorageEnabled
+          startInLoadingState
+          onShouldStartLoadWithRequest={({ url }) => {
+            if (!url || url === 'about:blank' || /^https?:\/\//i.test(url)) return true;
+            Linking.openURL(url).catch(() => {});
+            return false;
+          }}
+          renderLoading={() => (
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.bg }}>
+              <Text style={{ color: theme.textMuted, fontSize: 14 }}>Loading secure checkout…</Text>
+            </View>
+          )}
+        />
+        <View
+          style={{
+            paddingHorizontal: 16,
+            paddingTop: 10,
+            paddingBottom: Platform.OS === 'android' ? 14 : 24,
+            borderTopWidth: 1,
+            borderTopColor: theme.border,
+            backgroundColor: theme.surface,
+          }}
+        >
+          <AppButton
+            title="Verify Payment Status"
+            loading={busy}
+            disabled={!pendingOrder || busy}
+            onPress={() => handleVerifyPending(false)}
+            theme={theme}
+          />
+        </View>
+      </View>
+    </Modal>
+    </>
   );
 }
 

@@ -11,7 +11,8 @@
         "EXPO_PUBLIC_API_URL": "https://expense-tracker-wu45.onrender.com",
         "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyBpkwgu6einoJP71i7uoTO3sFxd2GvloMo",
         "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "expense-tracker-705c4.firebaseapp.com",
-        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "expense-tracker-705c4"
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "expense-tracker-705c4",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "175143796490-hfgjj3nshogra693k3vts45mtl54c8g0.apps.googleusercontent.com"
       }
     },
     "production": {
@@ -22,7 +23,8 @@
         "EXPO_PUBLIC_API_URL": "https://expense-tracker-wu45.onrender.com",
         "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyBpkwgu6einoJP71i7uoTO3sFxd2GvloMo",
         "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "expense-tracker-705c4.firebaseapp.com",
-        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "expense-tracker-705c4"
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "expense-tracker-705c4",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "175143796490-hfgjj3nshogra693k3vts45mtl54c8g0.apps.googleusercontent.com"
       }
     }
   }

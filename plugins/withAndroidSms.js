@@ -44,19 +44,17 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
       val result = Arguments.createArray()
       val cursor = reactCtx.contentResolver.query(
         Telephony.Sms.Inbox.CONTENT_URI,
-        arrayOf("address", "body", "date"),
+        arrayOf("body", "date"),
         "date >= ?",
         arrayOf(sinceMs.toLong().toString()),
         "date DESC"
       )
       cursor?.use { c ->
-        val addrIdx = c.getColumnIndex("address")
         val bodyIdx = c.getColumnIndex("body")
         val dateIdx = c.getColumnIndex("date")
         var count = 0
         while (c.moveToNext() && count < limit) {
           val item = Arguments.createMap()
-          item.putString("address", if (addrIdx >= 0) c.getString(addrIdx) ?: "" else "")
           item.putString("body", if (bodyIdx >= 0) c.getString(bodyIdx) ?: "" else "")
           item.putDouble("dateMs", if (dateIdx >= 0) c.getLong(dateIdx).toDouble() else 0.0)
           result.pushMap(item)
@@ -82,17 +80,14 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
         val combinedBody = StringBuilder()
-        var sender = ""
         var ts = System.currentTimeMillis().toDouble()
         for (msg in messages) {
-          if (sender.isEmpty()) sender = msg.displayOriginatingAddress ?: ""
           combinedBody.append(msg.displayMessageBody ?: "")
           ts = msg.timestampMillis.toDouble()
         }
         val payload = Arguments.createMap()
         val bodyStr = combinedBody.toString()
         if (FinleySmsReceiver.markAndCheckDuplicate(bodyStr)) return
-        payload.putString("address", sender)
         payload.putString("body", bodyStr)
         payload.putDouble("dateMs", ts)
         reactCtx
@@ -197,6 +192,38 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
   }
 
   @ReactMethod
+  fun hasSmsConsent(uid: String, promise: Promise) {
+    try {
+      val savedUid = reactCtx
+        .getSharedPreferences("finley_session_prefs", Context.MODE_PRIVATE)
+        .getString("sms_consent_uid", "") ?: ""
+      promise.resolve(uid.isNotBlank() && savedUid == uid)
+    } catch (_: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun setSmsConsent(uid: String, granted: Boolean, promise: Promise) {
+    try {
+      if (uid.isBlank()) {
+        promise.resolve(false)
+        return
+      }
+      val prefs = reactCtx.getSharedPreferences("finley_session_prefs", Context.MODE_PRIVATE)
+      val editor = prefs.edit()
+      if (granted) {
+        editor.putString("sms_consent_uid", uid)
+      } else if (prefs.getString("sms_consent_uid", "") == uid) {
+        editor.remove("sms_consent_uid")
+      }
+      promise.resolve(editor.commit())
+    } catch (_: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
   fun setApiUrl(url: String) {
     try {
       reactCtx
@@ -261,6 +288,16 @@ class FinleySmsReceiver : BroadcastReceiver() {
       || ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
     if (!hasPerm) return
 
+    val prefs = context.getSharedPreferences("finley_session_prefs", Context.MODE_PRIVATE)
+    val sessionRaw = prefs.getString("session_v1", "") ?: ""
+    if (sessionRaw.isEmpty()) return
+    val session = try { JSONObject(sessionRaw) } catch (_: Exception) { return }
+    val userUid = session.optJSONObject("user")?.optString("uid", "") ?: ""
+    val consentUid = prefs.getString("sms_consent_uid", "") ?: ""
+    if (userUid.isBlank() || consentUid != userUid) return
+    val token = session.optString("token", "")
+    if (token.isEmpty()) return
+
     val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
     if (messages.isEmpty()) return
 
@@ -273,14 +310,9 @@ class FinleySmsReceiver : BroadcastReceiver() {
     val body = bodyBuilder.toString().trim()
     if (body.isEmpty()) return
     if (!DEBIT_RE.containsMatchIn(body)) return
-    if (IGNORE_RE.containsMatchIn(body) && !DEBIT_RE.containsMatchIn(body)) return
+    if (IGNORE_RE.containsMatchIn(body)) return
     if (markAndCheckDuplicate(body)) return
 
-    val prefs = context.getSharedPreferences("finley_session_prefs", Context.MODE_PRIVATE)
-    val sessionRaw = prefs.getString("session_v1", "") ?: ""
-    if (sessionRaw.isEmpty()) return
-    val token = try { JSONObject(sessionRaw).optString("token", "") } catch (_: Exception) { "" }
-    if (token.isEmpty()) return
     val apiUrl = (prefs.getString("api_url", "") ?: "").ifEmpty { "https://expense-tracker-wu45.onrender.com" }.trimEnd('/')
 
     val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(tsMs))
