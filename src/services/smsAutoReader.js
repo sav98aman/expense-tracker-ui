@@ -23,8 +23,7 @@ export async function requestSmsPermission() {
     return {
       granted: false,
       needsApk: true,
-      reason:
-        'Expo Go blocks READ_SMS permission. Build the Android APK (npm run apk) for automatic SMS capture, or use + -> Auto SMS.',
+      reason: 'Expo Go blocks READ_SMS permission. Build the Android APK (npm run apk) for automatic SMS capture, or use + -> Auto SMS.',
     };
   }
 
@@ -55,13 +54,13 @@ export async function requestSmsPermission() {
       liveSupported: recvOk,
       reason: readOk
         ? 'SMS permission granted — auto-logging active'
-        : 'Android showed "App was denied access" (Restricted Settings). Tap "Open Android App Info" -> tap ⋮ (top-right) -> "Allow restricted settings" -> enter PIN -> Permissions -> SMS -> Allow.',
+        : 'Android denied SMS access. Open App Info -> Allow restricted settings -> Permissions -> SMS -> Allow.',
     };
   } catch (err) {
     return {
       granted: false,
       blockedByAndroid: true,
-      reason: err?.message || 'Android denied SMS access. Open App Info -> ⋮ -> Allow restricted settings -> Permissions -> SMS -> Allow.',
+      reason: err?.message || 'Android denied SMS access. Open App Info -> Allow restricted settings -> Permissions -> SMS -> Allow.',
     };
   }
 }
@@ -84,6 +83,7 @@ export async function scanInboxAndAutoLog({ categories, existingIds, saveTx, onF
     const sinceMs = Date.now() - daysBack * 24 * 60 * 60 * 1000;
     const messages = await FinleySms.readInbox(sinceMs, 100);
     let added = 0;
+    let failed = 0;
 
     for (const sms of messages || []) {
       const parsed = parseBankSmsClient(sms.body, categories, {
@@ -91,18 +91,27 @@ export async function scanInboxAndAutoLog({ categories, existingIds, saveTx, onF
         fallbackTime: sms.dateMs ? formatTime12h(sms.dateMs) : undefined,
       });
       if (parsed.ignored) continue;
+
       const tx = parsed.transaction;
       if (existingIds.has(tx.id)) continue;
-      existingIds.add(tx.id);
-      const res = await saveTx(tx);
-      if (!res?.deduplicated) added += 1;
+
+      try {
+        const res = await saveTx(tx);
+        // Mark only after the server confirms success. Failed saves remain retryable.
+        existingIds.add(res?.transaction?.id || tx.id);
+        if (!res?.deduplicated) added += 1;
+      } catch (_err) {
+        failed += 1;
+        // Continue through the batch; one failed SMS must not block later payments.
+      }
     }
 
     if (added > 0 && onFinishBatch) await onFinishBatch();
-    return { added, scanned: (messages || []).length };
+    return { added, failed, scanned: (messages || []).length };
   } catch (err) {
     return {
       added: 0,
+      failed: 0,
       scanned: 0,
       error: err?.message || 'Android denied SMS read access.',
     };
@@ -123,16 +132,20 @@ export function subscribeToIncomingSms({ categories, existingIds, saveTx, onAfte
         onStatus?.(`Ignored non-debit SMS (${parsed.reason})`);
         return;
       }
+
       const tx = parsed.transaction;
       if (existingIds.has(tx.id)) return;
-      existingIds.add(tx.id);
+
       const res = await saveTx(tx);
+      // Only record success; otherwise this same SMS is retried by inbox scan/app activation.
+      existingIds.add(res?.transaction?.id || tx.id);
+
       if (!res?.deduplicated) {
         await onAfterAdd?.(tx);
         onStatus?.(`Auto-logged SMS: ${tx.category} (${tx.amount})`);
       }
     } catch (err) {
-      onStatus?.(`SMS auto-save failed: ${err?.message || 'Error'}`);
+      onStatus?.(`SMS auto-save failed: ${err?.message || 'Error'} — will retry on next scan`);
     }
   });
 
@@ -170,11 +183,18 @@ export async function parseAndSaveSharedSms({ text, categories, existingIds, sav
     fallbackTime: formatTime12h(Date.now()),
   });
   if (parsed.ignored) return parsed;
+
   const tx = parsed.transaction;
   if (existingIds?.has(tx.id)) {
     return { ignored: false, deduplicated: true, transaction: tx };
   }
-  existingIds?.add(tx.id);
-  const res = await saveTx(tx);
-  return { ignored: false, deduplicated: Boolean(res?.deduplicated), transaction: res?.transaction || tx };
+
+  try {
+    const res = await saveTx(tx);
+    existingIds?.add(res?.transaction?.id || tx.id);
+    return { ignored: false, deduplicated: Boolean(res?.deduplicated), transaction: res?.transaction || tx };
+  } catch (err) {
+    // Do not mark the SMS as seen. The caller can retry or rescan it.
+    throw err;
+  }
 }
