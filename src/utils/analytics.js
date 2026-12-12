@@ -110,37 +110,117 @@ export function buildRichAnalytics(data) {
     .filter((c) => c.type === 'Expense')
     .reduce((s, c) => s + Number(c.monthlyBudget || 0), 0);
 
-  // Health Score (0-100)
-  const hasActivity = transactions.some((t) => !t.deleted) || salary > 0;
-  const savingsRate = salary > 0 ? Math.max(0, (summary.totalInvested + Math.max(0, summary.left)) / salary) : 0;
+  // Health Score (0-100) + transparent sub-scores
+  const hasAnyActiveTx = transactions.some((t) => !t.deleted);
+  const hasActivity = hasAnyActiveTx || salary > 0;
+  const savingsRate = salary > 0
+    ? Math.min(1, Math.max(0, (summary.totalInvested + Math.max(0, summary.left)) / salary))
+    : 0;
   const budgetAdherence =
     totalExpenseBudget > 0 ? Math.max(0, 1 - Math.max(0, summary.totalSpent - totalExpenseBudget) / totalExpenseBudget) : 1;
   const invTarget = categories
     .filter((c) => c.type === 'Investment')
     .reduce((s, c) => s + Number(c.monthlyBudget || 0), 0);
-  const invRatio = invTarget > 0 ? Math.min(1, summary.totalInvested / invTarget) : 1;
+  const invRatio = invTarget > 0 ? Math.min(1, summary.totalInvested / invTarget) : (summary.totalInvested > 0 ? 1 : 0.4);
+  const savingsScore = hasActivity ? Math.round(savingsRate * 35) : 0;
+  const budgetScore = hasActivity ? Math.round(budgetAdherence * 35) : 0;
+  const investingScore = hasActivity ? Math.round(invRatio * 20) : 0;
+  const trackingScore = hasAnyActiveTx ? 10 : (salary > 0 ? 5 : 0);
   const healthScore = hasActivity
-    ? Math.min(100, Math.round(savingsRate * 100 * 0.4 + budgetAdherence * 35 + invRatio * 25))
+    ? Math.min(100, savingsScore + budgetScore + investingScore + trackingScore)
     : 0;
+  const healthBreakdown = {
+    savingsScore,
+    savingsMax: 35,
+    budgetScore,
+    budgetMax: 35,
+    investingScore,
+    investingMax: 20,
+    trackingScore,
+    trackingMax: 10,
+  };
 
-  // 6-Month Trend from PostgreSQL rollups (no hardcoded demo rows)
-  const rollupMap = new Map();
-  for (const r of rollups) {
-    const row = rollupMap.get(r.monthKey) || { monthKey: r.monthKey, spent: 0, invested: 0 };
-    if (r.type === 'Investment') row.invested += r.totalMyShare;
-    else row.spent += r.totalMyShare;
-    rollupMap.set(r.monthKey, row);
+  // Continuous 6-Month Trend ending at summary.monthKey
+  const [curYear, curMon] = String(summary.monthKey || '2026-01').split('-').map(Number);
+  const trendMap = new Map();
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(Date.UTC(curYear, (curMon - 1) - i, 1));
+    const mk = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    trendMap.set(mk, { monthKey: mk, spent: 0, invested: 0 });
   }
-  if (!rollupMap.has(summary.monthKey)) {
-    rollupMap.set(summary.monthKey, {
+  for (const r of rollups) {
+    const row = trendMap.get(r.monthKey);
+    if (!row) continue;
+    if (r.type === 'Investment') row.invested += Number(r.totalMyShare || 0);
+    else row.spent += Number(r.totalMyShare || 0);
+  }
+  if (trendMap.has(summary.monthKey)) {
+    trendMap.set(summary.monthKey, {
       monthKey: summary.monthKey,
       spent: summary.totalSpent,
       invested: summary.totalInvested,
     });
   }
-  const sixMonthTrend = Array.from(rollupMap.values())
-    .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
-    .slice(-6);
+  const sixMonthTrend = Array.from(trendMap.values());
+
+  // Day-of-week & ticket-size distribution (for Pro AI)
+  const dowNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const dowSpent = [0, 0, 0, 0, 0, 0, 0];
+  const dowCount = [0, 0, 0, 0, 0, 0, 0];
+  let midTicketTotal = 0;
+  let midTicketCount = 0;
+  let highTicketTotal = 0;
+  let highTicketCount = 0;
+  for (const t of activeExpenses) {
+    const share = Number(t.myShareAmount ?? t.amount);
+    if (share >= 500 && share <= 2500) {
+      midTicketTotal += share;
+      midTicketCount += 1;
+    } else if (share > 2500) {
+      highTicketTotal += share;
+      highTicketCount += 1;
+    }
+    const utcDow = new Date(`${t.date}T12:00:00Z`).getUTCDay(); // 0=Sun..6=Sat
+    const idx = utcDow === 0 ? 6 : utcDow - 1;
+    dowSpent[idx] += share;
+    dowCount[idx] += 1;
+  }
+  const dayOfWeekSpend = dowNames.map((day, idx) => ({
+    day,
+    amount: dowSpent[idx],
+    count: dowCount[idx],
+  }));
+  const ticketDistribution = [
+    {
+      key: 'micro',
+      label: 'Micro',
+      range: '< 500',
+      amount: microLeakTotal,
+      count: microLeaks.length,
+      sharePct: summary.totalSpent > 0 ? Math.round((microLeakTotal / summary.totalSpent) * 100) : 0,
+    },
+    {
+      key: 'standard',
+      label: 'Standard',
+      range: '500 – 2500',
+      amount: midTicketTotal,
+      count: midTicketCount,
+      sharePct: summary.totalSpent > 0 ? Math.round((midTicketTotal / summary.totalSpent) * 100) : 0,
+    },
+    {
+      key: 'high',
+      label: 'High-Ticket',
+      range: '> 2500',
+      amount: highTicketTotal,
+      count: highTicketCount,
+      sharePct: summary.totalSpent > 0 ? Math.round((highTicketTotal / summary.totalSpent) * 100) : 0,
+    },
+  ];
+  const avgDailySpend = Math.round(summary.totalSpent / Math.max(1, daysElapsed));
+  const targetCeiling = totalExpenseBudget > 0 ? totalExpenseBudget : salary;
+  const recommendedDailyCap = targetCeiling > 0
+    ? Math.max(0, Math.round((targetCeiling - summary.totalSpent) / Math.max(1, daysRemaining)))
+    : 0;
 
   const momComparison = varCats.map((c) => ({
     category: c.category,
@@ -176,6 +256,7 @@ export function buildRichAnalytics(data) {
 
   return {
     healthScore,
+    healthBreakdown,
     needs,
     wants,
     wealth,
@@ -187,6 +268,8 @@ export function buildRichAnalytics(data) {
     subCategoryBreakdown,
     weekdayAvg,
     weekendAvg,
+    avgDailySpend,
+    recommendedDailyCap,
     dailyMap,
     dailyInvMap,
     dailyTxMap,
@@ -196,6 +279,9 @@ export function buildRichAnalytics(data) {
     paydayBurnPct,
     moodTotals,
     paretoTop,
+    ticketDistribution,
+    dayOfWeekSpend,
+    aiFindings: [],
     projectedMonthSpend,
     totalExpenseBudget,
     momComparison,

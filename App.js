@@ -52,6 +52,7 @@ import { SettingsScreen } from './src/screens/SettingsScreen';
 import { AdminScreen } from './src/screens/AdminScreen';
 import { UserGuideModal } from './src/components/UserGuideModal';
 import { SubscriptionsHubModal } from './src/components/SubscriptionsHubModal';
+import { CategoriesAndChannelsModal } from './src/components/CategoriesAndChannelsModal';
 import { OnboardingModal } from './src/components/OnboardingModal';
 import { AppShell } from './src/components/ui/AppShell';
 import { FinleyLogo } from './src/components/ui/FinleyLogo';
@@ -82,6 +83,7 @@ export default function App() {
   const [smsToast, setSmsToast] = useState('');
   const [guideOpen, setGuideOpen] = useState(false);
   const [subsModalTab, setSubsModalTab] = useState(null);
+  const [categoriesModalOpen, setCategoriesModalOpen] = useState(false);
   const [upgradeGateNotice, setUpgradeGateNotice] = useState(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingDismissedForUid, setOnboardingDismissedForUid] = useState('');
@@ -610,6 +612,7 @@ export default function App() {
               setUpgradeGateNotice(null);
               setSubsModalTab(tabName);
             }}
+            onOpenCategoriesModal={() => setCategoriesModalOpen(true)}
             onOpenGuide={() => setGuideOpen(true)}
             onSignOut={handleSignOut}
           >
@@ -671,6 +674,7 @@ export default function App() {
                   onReadClipboardSms={handleReadClipboardSms}
                   onOpenGuide={() => setGuideOpen(true)}
                   onOpenSubscriptions={(tabName = 'recurring') => setSubsModalTab(tabName)}
+                  onOpenCategoriesModal={() => setCategoriesModalOpen(true)}
                 />
               )}
               {tab === 'expenses' && (
@@ -716,12 +720,8 @@ export default function App() {
                   user={activeUser}
                   dbUser={data.user}
                   settings={data.settings}
-                  categories={data.categories}
-                  paymentMethods={data.paymentMethods}
                   currencyPresets={data.currencyPresets}
                   onSaveSettings={handleSaveSettings}
-                  onSaveCategory={handleSaveCategory}
-                  onSavePaymentMethod={handleSavePaymentMethod}
                   onChangePassword={(payload) => api.changePassword(payload)}
                   onSignOut={handleSignOut}
                   onOpenQuickSetup={() => setOnboardingOpen(true)}
@@ -732,7 +732,6 @@ export default function App() {
                   onReadClipboardSms={handleReadClipboardSms}
                   onOpenGuide={() => setGuideOpen(true)}
                   subscription={data.subscription}
-                  recurringSummary={data.recurringSummary}
                   onOpenSubscriptions={(tabName = 'membership') => setSubsModalTab(tabName)}
                   pushStatus={pushStatus}
                   onEnablePush={async () => {
@@ -787,6 +786,16 @@ export default function App() {
                   }
                 }
               }}
+            />
+
+            <CategoriesAndChannelsModal
+              visible={categoriesModalOpen}
+              onClose={() => setCategoriesModalOpen(false)}
+              theme={theme}
+              categories={data.categories}
+              paymentMethods={data.paymentMethods}
+              onSaveCategory={handleSaveCategory}
+              onSavePaymentMethod={handleSavePaymentMethod}
             />
 
             <OnboardingModal

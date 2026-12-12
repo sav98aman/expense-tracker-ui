@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Linking,
   Modal,
   Platform,
   Pressable,
@@ -24,7 +23,6 @@ import {
   ConfirmModal,
   EmptyState,
   InputField,
-  SegmentedControl,
   StatTile,
 } from './ui/AppPrimitives';
 
@@ -52,7 +50,7 @@ export function SubscriptionsHubModal({
   const [livePlans, setLivePlans] = useState(data?.subscription?.plans || []);
   const [recurringItems, setRecurringItems] = useState(data?.recurringSubscriptions || []);
   const [recurringSummary, setRecurringSummary] = useState(data?.recurringSummary || {});
-  const [provider, setProvider] = useState('RAZORPAY');
+  const paymentProvider = 'RAZORPAY';
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState({ type: '', text: '' });
   const [pendingOrder, setPendingOrder] = useState(null);
@@ -150,7 +148,7 @@ export function SubscriptionsHubModal({
     if (checkout.mode === 'demo') {
       setBanner({
         type: 'ok',
-        text: `${checkout.provider} sandbox order ready for ${checkout.planName}${reusedNote}. Tap "Approve Sandbox Payment" below.`,
+        text: `Order ready for ${checkout.planName}${reusedNote}. Tap "Approve Sandbox Payment" below.`,
       });
       return;
     }
@@ -213,7 +211,7 @@ export function SubscriptionsHubModal({
                 setRzpCheckoutOpen(false);
                 setBanner({
                   type: 'ok',
-                  text: 'Razorpay checkout paused. Click "Pay Now with Razorpay" below to resume.',
+                  text: 'Payment checkout paused. Tap "Continue Payment" below to resume.',
                 });
               },
             },
@@ -228,7 +226,7 @@ export function SubscriptionsHubModal({
 
       setBanner({
         type: 'ok',
-        text: `${checkout.provider} order ready. Tap "Open Checkout" below to complete payment.`,
+        text: 'Checkout order ready. Tap "Continue Payment" below to complete payment.',
       });
       return;
     }
@@ -237,7 +235,7 @@ export function SubscriptionsHubModal({
     if (checkout.checkoutUrl) {
       setBanner({
         type: 'ok',
-        text: `Opening in-app ${checkout.provider} checkout...`,
+        text: 'Opening secure checkout...',
       });
       try {
         await WebBrowser.openBrowserAsync(checkout.checkoutUrl, {
@@ -279,9 +277,9 @@ export function SubscriptionsHubModal({
     setBanner({ type: '', text: '' });
     try {
       const checkout = await api.createSubscriptionCheckout({
-        provider,
+        provider: paymentProvider,
         planCode,
-        currency: provider === 'RAZORPAY' ? ENV_CONFIG.defaultCurrency : settings.Currency === 'USD' ? 'USD' : ENV_CONFIG.defaultCurrency,
+        currency: ENV_CONFIG.defaultCurrency,
       });
       setPendingOrder(checkout);
       await launchCheckoutUi(checkout);
@@ -409,7 +407,6 @@ export function SubscriptionsHubModal({
 
   const current = subOverview?.current || { planCode: 'FREE', planName: 'Finley Starter', status: 'ACTIVE', isPro: false };
   const plans = livePlans?.length ? livePlans : (subOverview?.plans || []);
-  const providersCfg = subOverview?.configuredProviders || {};
   const isCurrencyUsd = settings.Currency === 'USD';
 
   return (
@@ -436,29 +433,40 @@ export function SubscriptionsHubModal({
             isWide ? theme.shadowStrong : null,
           ]}
         >
-          {/* Header */}
+          {/* Header with Back Navigation */}
           <View style={[styles.header, { borderBottomColor: theme.border, backgroundColor: theme.surface }]}>
-            <View>
-              <Text style={[styles.headerTitle, { color: theme.text }]}>Subscriptions &amp; Plans</Text>
-              <Text style={{ fontSize: 12, color: theme.textMuted, fontWeight: '500' }}>
-                Recurring Bills Auto-Logger + Finley Pro Membership
-              </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  onClose?.();
+                }}
+                hitSlop={10}
+                style={({ hovered }) => [
+                  styles.backBtn,
+                  {
+                    backgroundColor: hovered ? theme.surfaceHover : theme.surfaceAlt,
+                    borderColor: theme.border,
+                  },
+                  webCursor,
+                ]}
+              >
+                <Ionicons name="arrow-back" size={18} color={theme.text} />
+              </Pressable>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>
+                  {activeTab === 'membership' ? 'Membership & Plans' : 'Recurring Bills & SIPs'}
+                </Text>
+                <Text style={{ fontSize: 12, color: theme.textMuted, fontWeight: '500' }} numberOfLines={1}>
+                  {activeTab === 'membership'
+                    ? 'Finley Starter & Finley Pro Plans'
+                    : 'Auto-log monthly bills, EMIs & SIP reminders'}
+                </Text>
+              </View>
             </View>
             <Pressable onPress={onClose} hitSlop={10} style={webCursor}>
-              <Ionicons name="close-circle" size={28} color={theme.textMuted} />
+              <Ionicons name="close-circle" size={26} color={theme.textMuted} />
             </Pressable>
-          </View>
-
-          <View style={{ paddingHorizontal: 18, paddingTop: 14 }}>
-            <SegmentedControl
-              options={[
-                { key: 'recurring', label: `Recurring Bills (${recurringItems.length})`, icon: 'repeat-outline' },
-                { key: 'membership', label: `Membership (${current.planCode})`, icon: 'diamond-outline' },
-              ]}
-              value={activeTab}
-              onChange={setActiveTab}
-              theme={theme}
-            />
           </View>
 
           {gateNotice?.message ? (
@@ -829,21 +837,11 @@ export function SubscriptionsHubModal({
                       ) : (
                         <>
                           <AppButton
-                            title={
-                              pendingOrder.provider === 'RAZORPAY'
-                                ? 'Pay Now with Razorpay'
-                                : 'Open Checkout'
-                            }
+                            title="Continue Payment"
                             size="sm"
                             variant="primary"
                             loading={busy}
-                            onPress={() => {
-                              if (Platform.OS === 'web' && pendingOrder.provider !== 'RAZORPAY' && pendingOrder.checkoutUrl) {
-                                Linking.openURL(pendingOrder.checkoutUrl).catch(() => {});
-                              } else {
-                                launchCheckoutUi(pendingOrder);
-                              }
-                            }}
+                            onPress={() => launchCheckoutUi(pendingOrder)}
                             theme={theme}
                           />
                           <AppButton
@@ -859,37 +857,6 @@ export function SubscriptionsHubModal({
                     </View>
                   </Card>
                 ) : null}
-
-                <Text style={[styles.sectionTitle, { color: theme.text, marginBottom: 8 }]}>Choose Payment Gateway</Text>
-                <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
-                  {[
-                    { key: 'RAZORPAY', title: 'Razorpay', sub: providersCfg.razorpay ? 'UPI / Cards Live' : 'UPI / Cards (Test Mode)' },
-                    { key: 'STRIPE', title: 'Stripe', sub: providersCfg.stripe ? 'Global Cards Live' : 'Cards / Pay (Test Mode)' },
-                  ].map((gw) => {
-                    const active = provider === gw.key;
-                    return (
-                      <Pressable
-                        key={gw.key}
-                        onPress={() => setProvider(gw.key)}
-                        style={[
-                          styles.gwCard,
-                          {
-                            backgroundColor: active ? theme.primarySoft : theme.surface,
-                            borderColor: active ? theme.primary : theme.border,
-                          },
-                          webCursor,
-                        ]}
-                      >
-                        <Text style={{ fontSize: 14, fontWeight: '900', color: active ? theme.primary : theme.text }}>
-                          {gw.title}
-                        </Text>
-                        <Text style={{ fontSize: 11, fontWeight: '600', color: theme.textMuted, marginTop: 2 }}>
-                          {gw.sub}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
 
                 <View style={isWide ? styles.plansGridWide : { gap: 12 }}>
                   {plans.map((p) => {
@@ -947,7 +914,7 @@ export function SubscriptionsHubModal({
                             title={
                               isCurrent && !current.cancelAtPeriodEnd
                                 ? 'Current Active Plan'
-                                : `Subscribe via ${provider === 'RAZORPAY' ? 'Razorpay' : 'Stripe'}`
+                                : 'Subscribe Now'
                             }
                             variant={isCurrent && !current.cancelAtPeriodEnd ? 'secondary' : 'primary'}
                             disabled={busy || (isCurrent && !current.cancelAtPeriodEnd)}
@@ -1005,17 +972,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 18,
-    paddingVertical: 15,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     borderBottomWidth: 1,
+    gap: 10,
   },
-  headerTitle: { fontSize: 18, fontWeight: '900' },
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: { fontSize: 17, fontWeight: '900' },
   sectionTitle: { fontSize: 14, fontWeight: '800', marginBottom: 6 },
   label: { fontSize: 12, fontWeight: '700', marginTop: 12, marginBottom: 6 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   chip: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 99, borderWidth: 1 },
   actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  gwCard: { flex: 1, padding: 14, borderRadius: RADII.md, borderWidth: 1.5 },
   twoColGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   plansGridWide: { flexDirection: 'row', gap: 12, alignItems: 'stretch' },
 });

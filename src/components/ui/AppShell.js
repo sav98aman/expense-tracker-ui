@@ -11,7 +11,7 @@ const PAGE_TITLES = {
   expenses: { title: 'History', subtitle: 'Search, filter & edit every transaction' },
   add: { title: 'Add Entry', subtitle: 'Manual entry, quick text & SMS capture' },
   insights: { title: 'Insights', subtitle: 'Cashflow trends, heatmaps & forecasting' },
-  settings: { title: 'Settings', subtitle: 'Profile, currency, categories, plans & security' },
+  settings: { title: 'Settings', subtitle: 'Profile, security, push alerts & budget preferences' },
   admin: { title: 'Admin Console', subtitle: 'Users, plans catalog & app rollout controls' },
 };
 
@@ -30,6 +30,7 @@ export function AppShell({
   refreshing,
   onRefresh,
   onOpenSubscriptions,
+  onOpenCategoriesModal,
   onOpenGuide,
   onSignOut,
   children,
@@ -173,6 +174,23 @@ export function AppShell({
           ) : (
             <View style={{ height: 14 }} />
           )}
+
+          <Pressable
+            onPress={() => onOpenCategoriesModal?.()}
+            style={({ hovered }) => [
+              styles.navItem,
+              compactSidebar && { justifyContent: 'center', paddingHorizontal: 0 },
+              { backgroundColor: hovered ? theme.surfaceAlt : 'transparent' },
+              webCursor,
+            ]}
+          >
+            <Ionicons name="pricetags-outline" size={19} color={theme.primary} />
+            {!compactSidebar ? (
+              <Text style={{ flex: 1, fontSize: 13, fontWeight: '600', color: theme.text }}>
+                Categories &amp; Channels
+              </Text>
+            ) : null}
+          </Pressable>
 
           <Pressable
             onPress={() => onOpenSubscriptions?.('recurring')}

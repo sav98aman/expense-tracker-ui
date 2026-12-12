@@ -30,6 +30,7 @@ export function HomeScreen({
   onReadClipboardSms,
   onOpenGuide,
   onOpenSubscriptions,
+  onOpenCategoriesModal,
 }) {
   const [filterMode, setFilterMode] = useState('All');
   const [expandedCat, setExpandedCat] = useState(null);
@@ -370,7 +371,6 @@ export function HomeScreen({
         <Card theme={theme} style={isDesktop ? { flex: 1.18 } : undefined}>
           <SectionHeader
             title="Spend Pace vs Budget"
-            subtitle="Cumulative total, daily trend & linear budget target"
             actionLabel="Insights"
             onAction={onOpenInsights}
             theme={theme}
@@ -508,6 +508,67 @@ export function HomeScreen({
           );
         })}
       </View>
+
+      {/* Quick Manage Pills: Categories & Recurring Bills */}
+      {!isWide ? (
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: gridGap }}>
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              onOpenCategoriesModal?.();
+            }}
+            style={({ hovered }) => [
+              {
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                paddingVertical: 9,
+                paddingHorizontal: 10,
+                borderRadius: RADII.md,
+                backgroundColor: hovered ? theme.surfaceHover : theme.surface,
+                borderWidth: 1,
+                borderColor: theme.border,
+              },
+              webCursor,
+            ]}
+          >
+            <Ionicons name="pricetags-outline" size={14} color={theme.indigo} />
+            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }} numberOfLines={1}>
+              Categories &amp; Channels
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              onOpenSubscriptions?.('recurring');
+            }}
+            style={({ hovered }) => [
+              {
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                paddingVertical: 9,
+                paddingHorizontal: 10,
+                borderRadius: RADII.md,
+                backgroundColor: hovered ? theme.surfaceHover : theme.surface,
+                borderWidth: 1,
+                borderColor: theme.border,
+              },
+              webCursor,
+            ]}
+          >
+            <Ionicons name="repeat-outline" size={14} color={theme.emerald} />
+            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }} numberOfLines={1}>
+              Recurring ({recurringCount})
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {/* Bento Row 2: Active Category Budgets + Recent Ledger Snapshot on Desktop */}
       <View style={[isDesktop ? styles.bentoRow : undefined, { gap: gridGap, alignItems: 'flex-start' }]}>

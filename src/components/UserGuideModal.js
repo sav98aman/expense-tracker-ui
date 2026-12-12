@@ -179,7 +179,7 @@ export function UserGuideModal({
       nav: 'Settings -> Manage Plan / Recurring Bills',
       actions: [
         'Track SIPs, rent, and OTT subscriptions with renewal reminders.',
-        'Upgrade anytime via Razorpay or Stripe right inside the app.',
+        'Upgrade anytime via UPI, cards, or net banking right inside the app.',
       ],
       ctaLabel: 'Open Bills Hub',
       target: 'subscriptions',

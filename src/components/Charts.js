@@ -100,7 +100,7 @@ export function DonutChart({ items = [], settings, stealth, theme }) {
       <View style={styles.donutRow}>
         <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
           <Svg width={size} height={size}>
-            <G rotation="-90" origin={`${size / 2}, ${size / 2}`}>
+            <G transform={`rotate(-90 ${size / 2} ${size / 2})`}>
               <Circle
                 cx={size / 2}
                 cy={size / 2}
@@ -177,8 +177,8 @@ export function DonutChart({ items = [], settings, stealth, theme }) {
                 <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', color: theme.text }} numberOfLines={1}>
                   {seg.label}
                 </Text>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: theme.textMuted, fontVariant: ['tabular-nums'] }}>
-                  {seg.pct}%
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: theme.textMuted, fontVariant: ['tabular-nums'] }}>
+                  {formatMoney(seg.value, settings, stealth)} • {seg.pct === 0 && seg.value > 0 ? '<1%' : `${seg.pct}%`}
                 </Text>
               </Pressable>
             );
@@ -221,9 +221,11 @@ export function AreaTrendChart({
         ? data.length - 1
         : 0;
   const [selectedIdx, setSelectedIdx] = useState(fallbackIdx);
+  const [showTooltip, setShowTooltip] = useState(false);
   const [chartMode, setChartMode] = useState('all'); // 'all' | 'total' | 'daily'
   React.useEffect(() => {
     setSelectedIdx(fallbackIdx);
+    setShowTooltip(false);
   }, [fallbackIdx]);
 
   if (!data.length) return null;
@@ -345,62 +347,14 @@ export function AreaTrendChart({
   const overallBreached = latestDefinedPt ? isPointBreached(latestDefinedPt.idx) : false;
   const totalLegendColor = overallBreached && breachColor ? breachColor : primaryColor;
   const denseSeries = data.length > 14;
+  const activeRatioX = (activeX / width) * 100;
+  const alignTooltipRight = activeRatioX > 56;
+  const tooltipPosStyle = alignTooltipRight
+    ? { right: `${Math.max(4, Math.min(48, 100 - activeRatioX + 2))}%` }
+    : { left: `${Math.max(4, Math.min(48, activeRatioX + 2))}%` };
 
   return (
     <View>
-      <View style={[styles.tooltipBar, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
-        <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
-          {activeItem.tooltipLabel || activeItem.monthKey || activeItem.label}
-        </Text>
-        <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end', flex: 1 }}>
-          {showTotal ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <View
-                style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: 99,
-                  backgroundColor:
-                    hasActiveActual && isPointBreached(safeIdx) ? breachColor : primaryColor,
-                }}
-              />
-              <Text
-                style={{
-                  fontSize: 11.5,
-                  fontWeight: '800',
-                  color: hasActiveActual && isPointBreached(safeIdx) ? breachColor : primaryColor,
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {primaryLabel || (primaryKey === 'spent' ? 'Spent' : 'Total')}:{' '}
-                {hasActiveActual ? formatMoney(activeActual, settings, stealth) : '—'}
-              </Text>
-            </View>
-          ) : null}
-
-          {showDaily ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <View style={{ width: 7, height: 7, borderRadius: 99, backgroundColor: dailyStrokeColor }} />
-              <Text style={{ fontSize: 11.5, fontWeight: '800', color: dailyStrokeColor, fontVariant: ['tabular-nums'] }}>
-                {dailyLabel || 'Daily'}: {hasActiveDaily ? formatMoney(activeDaily, settings, stealth) : '—'}
-              </Text>
-            </View>
-          ) : null}
-
-          {activeSecondaryKey && activeItem[activeSecondaryKey] != null ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <View style={{ width: 7, height: 7, borderRadius: 99, backgroundColor: secondaryColor }} />
-              <Text style={{ fontSize: 11.5, fontWeight: '800', color: secondaryColor, fontVariant: ['tabular-nums'] }}>
-                {activeSecondaryKey === 'dailyPace'
-                  ? 'Daily Cap'
-                  : secondaryLabel || (activeSecondaryKey === 'invested' ? 'Inv' : 'Pace')}
-                : {formatMoney(activeItem[activeSecondaryKey], settings, stealth)}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      </View>
-
       {showChartModeToggle && hasDaily ? (
         <View style={styles.modeRow}>
           {[
@@ -440,7 +394,7 @@ export function AreaTrendChart({
         </View>
       ) : null}
 
-      <View style={{ position: 'relative' }}>
+      <View style={{ position: 'relative' }} onMouseLeave={() => setShowTooltip(false)}>
         <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
         <Defs>
           <LinearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
@@ -519,27 +473,29 @@ export function AreaTrendChart({
             ? <Path d={line1} stroke={totalLegendColor} strokeWidth="3" fill="none" strokeLinecap="round" />
             : null}
 
-        <Line
-          x1={activeX}
-          y1={padTop}
-          x2={activeX}
-          y2={padTop + plotH}
-          stroke={theme.textSubtle}
-          strokeWidth="1.2"
-          strokeDasharray="3 3"
-        />
+        {showTooltip ? (
+          <Line
+            x1={activeX}
+            y1={padTop}
+            x2={activeX}
+            y2={padTop + plotH}
+            stroke={theme.textSubtle}
+            strokeWidth="1.2"
+            strokeDasharray="3 3"
+          />
+        ) : null}
 
         {/* Visible Key Dots */}
         {p2Defined
-          .filter((pt) => pt.idx === safeIdx || !denseSeries || pt.tickLabel)
+          .filter((pt) => (showTooltip && pt.idx === safeIdx) || !denseSeries || pt.tickLabel)
           .map((pt) =>
             !showTotal || p1All[pt.idx]?.y === null ? (
               <Circle
                 key={`sec-${pt.idx}`}
                 cx={pt.x}
                 cy={pt.y}
-                r={pt.idx === safeIdx ? 4.5 : 2.8}
-                fill={pt.idx === safeIdx ? secondaryColor : theme.surface}
+                r={showTooltip && pt.idx === safeIdx ? 4.5 : 2.8}
+                fill={showTooltip && pt.idx === safeIdx ? secondaryColor : theme.surface}
                 stroke={secondaryColor}
                 strokeWidth="2"
               />
@@ -547,30 +503,31 @@ export function AreaTrendChart({
           )}
 
         {pDailyDefined
-          .filter((pt) => pt.idx === safeIdx || !denseSeries || pt.val > 0 && pt.idx === safeIdx)
+          .filter((pt) => (showTooltip && pt.idx === safeIdx) || (!denseSeries && pt.val > 0))
           .map((pt) => (
             <Circle
               key={`daily-${pt.idx}`}
               cx={pt.x}
               cy={pt.y}
-              r={pt.idx === safeIdx ? 5 : 3}
-              fill={pt.idx === safeIdx ? dailyStrokeColor : theme.surface}
+              r={showTooltip && pt.idx === safeIdx ? 5 : 3}
+              fill={showTooltip && pt.idx === safeIdx ? dailyStrokeColor : theme.surface}
               stroke={dailyStrokeColor}
               strokeWidth="2"
             />
           ))}
 
         {p1Defined
-          .filter((pt) => pt.idx === safeIdx || !denseSeries || pt.tickLabel || pt.idx === p1Defined.length - 1)
+          .filter((pt) => (showTooltip && pt.idx === safeIdx) || !denseSeries || pt.tickLabel || pt.idx === p1Defined.length - 1)
           .map((pt) => {
             const dotColor = isPointBreached(pt.idx) && breachColor ? breachColor : primaryColor;
+            const isActiveDot = showTooltip && pt.idx === safeIdx;
             return (
               <Circle
                 key={`pri-${pt.idx}`}
                 cx={pt.x}
                 cy={pt.y}
-                r={pt.idx === safeIdx ? 6 : 3.2}
-                fill={pt.idx === safeIdx ? dotColor : theme.surface}
+                r={isActiveDot ? 6 : 3.2}
+                fill={isActiveDot ? dotColor : theme.surface}
                 stroke={dotColor}
                 strokeWidth="2.4"
               />
@@ -624,14 +581,85 @@ export function AreaTrendChart({
         {p1All.map((pt) => (
           <Pressable
             key={`hit-${pt.idx}`}
+            onHoverIn={() => {
+              setSelectedIdx(pt.idx);
+              setShowTooltip(true);
+            }}
             onPress={() => {
               Haptics.selectionAsync().catch(() => {});
-              setSelectedIdx(pt.idx);
+              if (showTooltip && safeIdx === pt.idx) {
+                setShowTooltip(false);
+              } else {
+                setSelectedIdx(pt.idx);
+                setShowTooltip(true);
+              }
             }}
             style={[{ flex: 1 }, webCursor]}
           />
         ))}
       </View>
+
+      {showTooltip ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.floatingTooltip,
+            tooltipPosStyle,
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.borderStrong || theme.border,
+            },
+            theme.shadowStrong || theme.shadow,
+          ]}
+        >
+          <Text style={{ fontSize: 11, fontWeight: '800', color: theme.text, marginBottom: 3 }}>
+            {activeItem.tooltipLabel || activeItem.monthKey || activeItem.label}
+          </Text>
+          {showTotal ? (
+            <View style={styles.floatingRow}>
+              <View
+                style={[
+                  styles.floatingDot,
+                  {
+                    backgroundColor:
+                      hasActiveActual && isPointBreached(safeIdx) ? breachColor : primaryColor,
+                  },
+                ]}
+              />
+              <Text
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: '700',
+                  color: hasActiveActual && isPointBreached(safeIdx) ? breachColor : primaryColor,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {primaryLabel || (primaryKey === 'spent' ? 'Spent' : 'Total')}:{' '}
+                {hasActiveActual ? formatMoney(activeActual, settings, stealth) : '—'}
+              </Text>
+            </View>
+          ) : null}
+          {showDaily ? (
+            <View style={styles.floatingRow}>
+              <View style={[styles.floatingDot, { backgroundColor: dailyStrokeColor }]} />
+              <Text style={{ fontSize: 10.5, fontWeight: '700', color: dailyStrokeColor, fontVariant: ['tabular-nums'] }}>
+                {dailyLabel || 'Daily'}: {hasActiveDaily ? formatMoney(activeDaily, settings, stealth) : '—'}
+              </Text>
+            </View>
+          ) : null}
+          {activeSecondaryKey && activeItem[activeSecondaryKey] != null ? (
+            <View style={styles.floatingRow}>
+              <View style={[styles.floatingDot, { backgroundColor: secondaryColor }]} />
+              <Text style={{ fontSize: 10.5, fontWeight: '700', color: secondaryColor, fontVariant: ['tabular-nums'] }}>
+                {activeSecondaryKey === 'dailyPace'
+                  ? 'Daily Cap'
+                  : secondaryLabel || (activeSecondaryKey === 'invested' ? 'Inv' : 'Pace')}
+                : {formatMoney(activeItem[activeSecondaryKey], settings, stealth)}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
       </View>
 
       {hasDaily ? (
@@ -678,16 +706,27 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   legendDot: { width: 8, height: 8, borderRadius: 99 },
-  tooltipBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
+  floatingTooltip: {
+    position: 'absolute',
+    top: 6,
+    zIndex: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
     borderWidth: 1,
-    marginBottom: 8,
+    minWidth: 118,
+    maxWidth: 185,
+  },
+  floatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 1,
+  },
+  floatingDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 99,
   },
   modeRow: {
     flexDirection: 'row',
@@ -724,4 +763,211 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
   },
   xLabels: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 12, marginTop: 4 },
+  monthBarWrap: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6,
+    height: 152,
+    paddingTop: 12,
+    paddingBottom: 4,
+  },
+  monthCol: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    height: '100%',
+    borderRadius: 10,
+    paddingHorizontal: 3,
+    paddingBottom: 2,
+  },
+  monthBarsPair: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    gap: 4,
+    height: 118,
+    width: '100%',
+  },
 });
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function shortMonthName(mk) {
+  const parts = String(mk || '').split('-');
+  const m = Number(parts[1]);
+  if (!m || m < 1 || m > 12) return String(mk || '');
+  return MONTH_SHORT[m - 1];
+}
+
+/**
+ * Modern 6-Month Grouped Bar Chart (Spent vs Invested) with hover-only floating tooltip.
+ */
+export function MonthComparisonChart({
+  data = [],
+  theme,
+  settings,
+  stealth,
+}) {
+  const [hoveredIdx, setHoveredIdx] = useState(null);
+  if (!data.length) return null;
+
+  const sym = getCurrencySymbol(settings?.Currency).trim();
+  const maxVal = Math.max(
+    1,
+    ...data.flatMap((d) => [Number(d.spent || 0), Number(d.invested || 0)])
+  );
+  const formatShort = (v) => {
+    if (stealth) return '••';
+    const r = Math.round(v);
+    if (r >= 100000) return `${sym}${(r / 100000).toFixed(1).replace(/\.0$/, '')}L`;
+    if (r >= 1000) return `${sym}${(r / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+    return `${sym}${r}`;
+  };
+
+  const activeItem = hoveredIdx !== null ? data[hoveredIdx] : null;
+  const activeLeftPct =
+    hoveredIdx !== null
+      ? Math.max(4, Math.min(54, ((hoveredIdx + 0.5) / data.length) * 100 - 14))
+      : 10;
+
+  return (
+    <View onMouseLeave={() => setHoveredIdx(null)}>
+      <View style={{ flexDirection: 'row', alignItems: 'stretch', position: 'relative' }}>
+        {/* Y-Axis */}
+        <View style={{ width: 44, justifyContent: 'space-between', paddingTop: 8, paddingBottom: 24 }}>
+          {[maxVal, maxVal / 2, 0].map((v, i) => (
+            <Text
+              key={`my-${i}`}
+              style={{ fontSize: 9.5, fontWeight: '700', color: theme.textSubtle, fontVariant: ['tabular-nums'] }}
+            >
+              {formatShort(v)}
+            </Text>
+          ))}
+        </View>
+
+        {/* Plot */}
+        <View style={{ flex: 1, position: 'relative' }}>
+          {/* Gridlines */}
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFillObject,
+              { justifyContent: 'space-between', paddingTop: 12, paddingBottom: 24 },
+            ]}
+          >
+            {[0, 1, 2].map((g) => (
+              <View
+                key={`mg-${g}`}
+                style={{
+                  borderTopWidth: 1,
+                  borderStyle: 'dashed',
+                  borderColor: theme.border,
+                }}
+              />
+            ))}
+          </View>
+
+          <View style={styles.monthBarWrap}>
+            {data.map((item, idx) => {
+              const spent = Number(item.spent || 0);
+              const invested = Number(item.invested || 0);
+              const spentPct = spent > 0 ? Math.max(8, Math.round((spent / maxVal) * 100)) : 3;
+              const invPct = invested > 0 ? Math.max(8, Math.round((invested / maxVal) * 100)) : 3;
+              const isActive = hoveredIdx === idx;
+              const isLast = idx === data.length - 1;
+              return (
+                <Pressable
+                  key={item.monthKey || idx}
+                  onHoverIn={() => setHoveredIdx(idx)}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    setHoveredIdx((prev) => (prev === idx ? null : idx));
+                  }}
+                  style={[
+                    styles.monthCol,
+                    isActive && { backgroundColor: theme.surfaceAlt },
+                    webCursor,
+                  ]}
+                >
+                  <View style={styles.monthBarsPair}>
+                    <View
+                      style={{
+                        width: 11,
+                        height: `${spentPct}%`,
+                        borderRadius: 6,
+                        backgroundColor: spent > 0 ? theme.rose : theme.borderStrong,
+                        opacity: isActive || spent > 0 ? 1 : 0.45,
+                      }}
+                    />
+                    <View
+                      style={{
+                        width: 11,
+                        height: `${invPct}%`,
+                        borderRadius: 6,
+                        backgroundColor: invested > 0 ? theme.emerald : theme.borderStrong,
+                        opacity: isActive || invested > 0 ? 1 : 0.45,
+                      }}
+                    />
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: isActive || isLast ? '800' : '600',
+                      color: isActive ? theme.primary : isLast ? theme.text : theme.textMuted,
+                      marginTop: 6,
+                    }}
+                  >
+                    {shortMonthName(item.monthKey)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {activeItem ? (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.floatingTooltip,
+                {
+                  left: `${activeLeftPct}%`,
+                  top: 4,
+                  backgroundColor: theme.surface,
+                  borderColor: theme.borderStrong || theme.border,
+                },
+                theme.shadowStrong || theme.shadow,
+              ]}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', color: theme.text, marginBottom: 3 }}>
+                {activeItem.monthKey}
+              </Text>
+              <View style={styles.floatingRow}>
+                <View style={[styles.floatingDot, { backgroundColor: theme.rose }]} />
+                <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.rose, fontVariant: ['tabular-nums'] }}>
+                  Spent: {formatMoney(activeItem.spent, settings, stealth)}
+                </Text>
+              </View>
+              <View style={styles.floatingRow}>
+                <View style={[styles.floatingDot, { backgroundColor: theme.emerald }]} />
+                <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.emerald, fontVariant: ['tabular-nums'] }}>
+                  Invested: {formatMoney(activeItem.invested, settings, stealth)}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+        </View>
+      </View>
+
+      <View style={styles.seriesLegend}>
+        <View style={styles.seriesLegendItem}>
+          <View style={[styles.legendDot, { backgroundColor: theme.rose }]} />
+          <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.textMuted }}>Monthly Spend</Text>
+        </View>
+        <View style={styles.seriesLegendItem}>
+          <View style={[styles.legendDot, { backgroundColor: theme.emerald }]} />
+          <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.textMuted }}>Invested</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
