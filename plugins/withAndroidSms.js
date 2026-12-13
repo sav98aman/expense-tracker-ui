@@ -164,7 +164,7 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
         .getSharedPreferences("finley_session_prefs", Context.MODE_PRIVATE)
         .edit()
         .putString("session_v1", raw)
-        .apply()
+        .commit()
     } catch (_: Exception) {}
   }
 
@@ -187,8 +187,50 @@ class FinleySmsModule(private val reactCtx: ReactApplicationContext) : ReactCont
         .getSharedPreferences("finley_session_prefs", Context.MODE_PRIVATE)
         .edit()
         .remove("session_v1")
-        .apply()
+        .commit()
     } catch (_: Exception) {}
+  }
+
+  @ReactMethod
+  fun setStorageItem(key: String, value: String, promise: Promise) {
+    try {
+      val ok = reactCtx
+        .getSharedPreferences("finley_firebase_auth_prefs", Context.MODE_PRIVATE)
+        .edit()
+        .putString(key, value)
+        .commit()
+      promise.resolve(ok)
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun getStorageItem(key: String, promise: Promise) {
+    try {
+      val prefs = reactCtx.getSharedPreferences("finley_firebase_auth_prefs", Context.MODE_PRIVATE)
+      if (!prefs.contains(key)) {
+        promise.resolve(null)
+      } else {
+        promise.resolve(prefs.getString(key, null))
+      }
+    } catch (_: Exception) {
+      promise.resolve(null)
+    }
+  }
+
+  @ReactMethod
+  fun removeStorageItem(key: String, promise: Promise) {
+    try {
+      val ok = reactCtx
+        .getSharedPreferences("finley_firebase_auth_prefs", Context.MODE_PRIVATE)
+        .edit()
+        .remove(key)
+        .commit()
+      promise.resolve(ok)
+    } catch (_: Exception) {
+      promise.resolve(false)
+    }
   }
 
   @ReactMethod

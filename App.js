@@ -860,6 +860,7 @@ export default function App() {
                   stealth={stealth}
                   onUpdate={handleUpdate}
                   onDelete={handleDelete}
+                  onSaveCategory={handleSaveCategory}
                 />
               )}
               {tab === 'add' && (

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { CategoryBadge } from '../components/CategoryBadge';
@@ -31,6 +31,7 @@ export function ExpensesScreen({
   stealth,
   onUpdate,
   onDelete,
+  onSaveCategory,
 }) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
@@ -46,6 +47,7 @@ export function ExpensesScreen({
   const [editCat, setEditCat] = useState('');
   const [editSubCat, setEditSubCat] = useState('');
   const [editMode, setEditMode] = useState('');
+  const [rememberSmsMapping, setRememberSmsMapping] = useState(false);
 
   const { isDesktop, isWide, padX, gridGap } = useResponsive();
 
@@ -123,6 +125,7 @@ export function ExpensesScreen({
     setEditCat(tx.category);
     setEditSubCat(tx.subCategory || '');
     setEditMode(tx.paymentMode || 'UPI');
+    setRememberSmsMapping(false);
   }
 
   async function saveEdit() {
@@ -140,6 +143,25 @@ export function ExpensesScreen({
         paymentMode: editMode,
         expectedUpdatedAt: editing.updatedAt,
       });
+
+      const cleanMerchant = String(editMerchant || '').trim();
+      if (
+        rememberSmsMapping &&
+        onSaveCategory &&
+        cleanMerchant.length >= 3 &&
+        !/^(bank \/ upi merchant|yourself|other)$/i.test(cleanMerchant)
+      ) {
+        const targetCatObj = categories.find((c) => c.category === editCat);
+        if (targetCatObj) {
+          const existingSubs = targetCatObj.subcategories || [];
+          if (!existingSubs.some((s) => s.toLowerCase() === cleanMerchant.toLowerCase())) {
+            await onSaveCategory({
+              ...targetCatObj,
+              subcategories: [...existingSubs, cleanMerchant],
+            }).catch(() => {});
+          }
+        }
+      }
       setEditing(null);
     } finally {
       setSavingEdit(false);
@@ -617,6 +639,40 @@ export function ExpensesScreen({
                 theme={theme}
                 style={{ marginTop: 10 }}
               />
+
+              {onSaveCategory &&
+              String(editMerchant || '').trim().length >= 3 &&
+              !/^(bank \/ upi merchant|yourself|other)$/i.test(String(editMerchant || '').trim()) ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    marginTop: 12,
+                    padding: 11,
+                    borderRadius: RADII.md,
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                    backgroundColor: theme.surfaceAlt,
+                  }}
+                >
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
+                      Auto-map future SMS from &ldquo;{editMerchant.trim()}&rdquo;
+                    </Text>
+                    <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 1 }}>
+                      Saves keyword under {editCat} for automatic SMS matching
+                    </Text>
+                  </View>
+                  <Switch
+                    value={rememberSmsMapping}
+                    onValueChange={setRememberSmsMapping}
+                    trackColor={{ false: theme.borderStrong, true: theme.primary }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+              ) : null}
             </ScrollView>
 
             <View style={styles.modalBtns}>
