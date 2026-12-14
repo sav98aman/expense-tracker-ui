@@ -19,8 +19,8 @@ import * as Haptics from 'expo-haptics';
 import { WebView } from 'react-native-webview';
 import { api } from '../services/api';
 import { ENV_CONFIG } from '../config/env';
-import { formatMoney } from '../utils/format';
-import { todayIsoDate } from '../utils/format';
+import { formatMoney, todayIsoDate } from '../utils/format';
+import { FINLEY_CHECKOUT_LOGO_URI, FINLEY_CHECKOUT_THEME_COLOR } from '../utils/checkoutBrand';
 import { RADII, useResponsive, webCursor } from '../theme';
 import { useWebModalBehavior } from './BottomSheet';
 import {
@@ -217,7 +217,9 @@ export function SubscriptionsHubModal({
             currency: checkout.currency || 'INR',
             name: ENV_CONFIG.appName,
             description: checkout.planName || checkout.planCode,
+            image: FINLEY_CHECKOUT_LOGO_URI,
             order_id: checkout.providerOrderId,
+            theme: { color: FINLEY_CHECKOUT_THEME_COLOR },
             prefill: {
               name: prefill.name,
               email: prefill.email,
@@ -1027,8 +1029,8 @@ export function SubscriptionsHubModal({
         }
       }}
     >
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#0F0F1A' }} edges={['top', 'bottom']}>
-        <StatusBar style="light" backgroundColor="#0F0F1A" />
+      <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={['top', 'bottom']}>
+        <StatusBar style="dark" backgroundColor={theme.surface} />
         {/* Top Checkout Bar */}
         <View
           style={{
@@ -1038,8 +1040,8 @@ export function SubscriptionsHubModal({
             alignItems: 'center',
             justifyContent: 'space-between',
             borderBottomWidth: 1,
-            borderBottomColor: '#2A2C4A',
-            backgroundColor: '#0F0F1A',
+            borderBottomColor: theme.border,
+            backgroundColor: theme.surface,
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -1058,29 +1060,29 @@ export function SubscriptionsHubModal({
                   width: 36,
                   height: 36,
                   borderRadius: 10,
-                  backgroundColor: '#1A1B2E',
+                  backgroundColor: theme.surfaceAlt,
                   borderWidth: 1,
-                  borderColor: '#2A2C4A',
+                  borderColor: theme.border,
                   alignItems: 'center',
                   justifyContent: 'center',
                 },
                 webCursor,
               ]}
             >
-              <Ionicons name="arrow-back" size={18} color="#F8FAFC" />
+              <Ionicons name="arrow-back" size={18} color={theme.text} />
             </Pressable>
             <View>
-              <Text style={{ color: '#F8FAFC', fontSize: 16, fontWeight: '800' }}>
-                {gatewayWebViewOpen ? 'Razorpay Checkout' : 'Secure Checkout'}
+              <Text style={{ color: theme.text, fontSize: 16, fontWeight: '800' }}>
+                {gatewayWebViewOpen ? 'Payment Checkout' : 'Secure Checkout'}
               </Text>
-              <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '600' }}>
-                {pendingOrder?.orderId ? `Order ${pendingOrder.orderId}` : 'Finley Pro Membership'}
+              <Text style={{ color: theme.textMuted, fontSize: 11, fontWeight: '600' }}>
+                {pendingOrder?.orderId ? `Order ${pendingOrder.orderId}` : `${ENV_CONFIG.appName} Pro Membership`}
               </Text>
             </View>
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 99, backgroundColor: '#1A1B2E', borderWidth: 1, borderColor: '#2A2C4A' }}>
-            <Ionicons name="lock-closed" size={12} color="#34D399" />
-            <Text style={{ color: '#34D399', fontSize: 10, fontWeight: '800' }}>SSL</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 99, backgroundColor: theme.emeraldSoft, borderWidth: 1, borderColor: `${theme.emerald}35` }}>
+            <Ionicons name="lock-closed" size={12} color={theme.emerald} />
+            <Text style={{ color: theme.emerald, fontSize: 10, fontWeight: '800' }}>SSL</Text>
           </View>
         </View>
 
@@ -1090,7 +1092,7 @@ export function SubscriptionsHubModal({
             javaScriptEnabled
             domStorageEnabled
             startInLoadingState
-            style={{ flex: 1, backgroundColor: '#0F0F1A' }}
+            style={{ flex: 1, backgroundColor: theme.bg }}
             onMessage={(event) => {
               try {
                 const payload = JSON.parse(event?.nativeEvent?.data || '{}');
@@ -1109,9 +1111,9 @@ export function SubscriptionsHubModal({
               return false;
             }}
             renderLoading={() => (
-              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0F0F1A' }}>
-                <ActivityIndicator size="small" color="#6366F1" />
-                <Text style={{ color: '#94A3B8', fontSize: 13, marginTop: 10 }}>Opening Razorpay secure gateway…</Text>
+              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.bg }}>
+                <ActivityIndicator size="small" color={theme.primary} />
+                <Text style={{ color: theme.textMuted, fontSize: 13, marginTop: 10 }}>Opening secure payment gateway…</Text>
               </View>
             )}
           />
@@ -1130,16 +1132,16 @@ export function SubscriptionsHubModal({
             return (
               <>
                 <ScrollView
-                  style={{ flex: 1, backgroundColor: '#0F0F1A' }}
+                  style={{ flex: 1, backgroundColor: theme.bg }}
                   contentContainerStyle={{ padding: 16, paddingBottom: 28, gap: 14 }}
                   showsVerticalScrollIndicator={false}
                 >
                   {/* 1. Account & Billing Details Card */}
-                  <View style={styles.darkCard}>
+                  <View style={[styles.checkoutCard, { backgroundColor: theme.surface, borderColor: theme.border }, theme.shadow]}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <Ionicons name="person-circle-outline" size={18} color="#818CF8" />
-                        <Text style={{ color: '#F8FAFC', fontSize: 14, fontWeight: '800' }}>
+                        <Ionicons name="person-circle-outline" size={18} color={theme.primary} />
+                        <Text style={{ color: theme.text, fontSize: 14, fontWeight: '800' }}>
                           Account &amp; Billing Details
                         </Text>
                       </View>
@@ -1148,7 +1150,7 @@ export function SubscriptionsHubModal({
                         hitSlop={8}
                         style={webCursor}
                       >
-                        <Text style={{ color: '#818CF8', fontSize: 12, fontWeight: '700' }}>
+                        <Text style={{ color: theme.primary, fontSize: 12, fontWeight: '700' }}>
                           {editingBilling ? 'Done' : 'Edit'}
                         </Text>
                       </Pressable>
@@ -1157,59 +1159,59 @@ export function SubscriptionsHubModal({
                     {editingBilling ? (
                       <View style={{ gap: 10 }}>
                         <View>
-                          <Text style={styles.darkLabel}>FULL NAME</Text>
+                          <Text style={[styles.checkoutLabel, { color: theme.textMuted }]}>FULL NAME</Text>
                           <TextInput
                             value={billingName}
                             onChangeText={setBillingName}
                             placeholder="Your full name"
-                            placeholderTextColor="#64748B"
-                            style={styles.darkInput}
+                            placeholderTextColor={theme.textSubtle}
+                            style={[styles.checkoutInput, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
                           />
                         </View>
                         <View>
-                          <Text style={styles.darkLabel}>EMAIL ADDRESS</Text>
+                          <Text style={[styles.checkoutLabel, { color: theme.textMuted }]}>EMAIL ADDRESS</Text>
                           <TextInput
                             value={billingEmail}
                             onChangeText={setBillingEmail}
                             placeholder="name@example.com"
-                            placeholderTextColor="#64748B"
+                            placeholderTextColor={theme.textSubtle}
                             keyboardType="email-address"
                             autoCapitalize="none"
-                            style={styles.darkInput}
+                            style={[styles.checkoutInput, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
                           />
                         </View>
                         <View>
-                          <Text style={styles.darkLabel}>PHONE NUMBER (FOR UPI / GATEWAY PREFILL)</Text>
+                          <Text style={[styles.checkoutLabel, { color: theme.textMuted }]}>PHONE NUMBER (FOR UPI / GATEWAY PREFILL)</Text>
                           <TextInput
                             value={billingPhone}
                             onChangeText={setBillingPhone}
                             placeholder="10-digit mobile number"
-                            placeholderTextColor="#64748B"
+                            placeholderTextColor={theme.textSubtle}
                             keyboardType="phone-pad"
-                            style={styles.darkInput}
+                            style={[styles.checkoutInput, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
                           />
                         </View>
                       </View>
                     ) : (
                       <View style={{ gap: 8 }}>
-                        <View style={styles.darkDetailRow}>
-                          <Text style={styles.darkDetailKey}>Name</Text>
-                          <Text style={styles.darkDetailVal} numberOfLines={1}>
+                        <View style={styles.checkoutDetailRow}>
+                          <Text style={[styles.checkoutDetailKey, { color: theme.textMuted }]}>Name</Text>
+                          <Text style={[styles.checkoutDetailVal, { color: theme.text }]} numberOfLines={1}>
                             {billingName?.trim() || `${ENV_CONFIG.appName} Member`}
                           </Text>
                         </View>
-                        <View style={styles.darkDetailRow}>
-                          <Text style={styles.darkDetailKey}>Email</Text>
-                          <Text style={styles.darkDetailVal} numberOfLines={1}>
+                        <View style={styles.checkoutDetailRow}>
+                          <Text style={[styles.checkoutDetailKey, { color: theme.textMuted }]}>Email</Text>
+                          <Text style={[styles.checkoutDetailVal, { color: theme.text }]} numberOfLines={1}>
                             {billingEmail?.trim() || 'Tap Edit to add email'}
                           </Text>
                         </View>
-                        <View style={styles.darkDetailRow}>
-                          <Text style={styles.darkDetailKey}>Phone</Text>
+                        <View style={styles.checkoutDetailRow}>
+                          <Text style={[styles.checkoutDetailKey, { color: theme.textMuted }]}>Phone</Text>
                           <Text
                             style={[
-                              styles.darkDetailVal,
-                              cleanDigits.length < 10 && { color: '#FBBF24' },
+                              styles.checkoutDetailVal,
+                              { color: cleanDigits.length < 10 ? theme.amber : theme.text },
                             ]}
                             numberOfLines={1}
                           >
@@ -1221,16 +1223,16 @@ export function SubscriptionsHubModal({
                   </View>
 
                   {/* 2. Plan & Order Summary Card */}
-                  <View style={styles.darkCard}>
+                  <View style={[styles.checkoutCard, { backgroundColor: theme.surface, borderColor: theme.border }, theme.shadow]}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                      <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, backgroundColor: '#312E81' }}>
-                        <Text style={{ color: '#C7D2FE', fontSize: 10, fontWeight: '800', letterSpacing: 0.7 }}>
+                      <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, backgroundColor: theme.primarySoft }}>
+                        <Text style={{ color: theme.primary, fontSize: 10, fontWeight: '800', letterSpacing: 0.7 }}>
                           {planBadge}
                         </Text>
                       </View>
                       {pendingOrder?.reusedOrder ? (
-                        <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, backgroundColor: '#1E293B' }}>
-                          <Text style={{ color: '#94A3B8', fontSize: 10, fontWeight: '700' }}>RESUMED ORDER</Text>
+                        <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border }}>
+                          <Text style={{ color: theme.textMuted, fontSize: 10, fontWeight: '700' }}>RESUMED ORDER</Text>
                         </View>
                       ) : null}
                     </View>
@@ -1238,37 +1240,37 @@ export function SubscriptionsHubModal({
                     <View style={{ gap: 7, marginBottom: 14 }}>
                       {keyBenefits.map((feat) => (
                         <View key={feat} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                          <Ionicons name="checkmark-circle" size={16} color="#34D399" />
-                          <Text style={{ color: '#E2E8F0', fontSize: 12.5, flex: 1, lineHeight: 18 }}>{feat}</Text>
+                          <Ionicons name="checkmark-circle" size={16} color={theme.emerald} />
+                          <Text style={{ color: theme.text, fontSize: 12.5, flex: 1, lineHeight: 18 }}>{feat}</Text>
                         </View>
                       ))}
                     </View>
 
-                    <View style={{ borderTopWidth: 1, borderTopColor: '#2A2C4A', paddingTop: 12, gap: 8 }}>
-                      <View style={styles.darkDetailRow}>
-                        <Text style={styles.darkDetailKey}>Base Plan Price</Text>
-                        <Text style={styles.darkDetailVal}>{formattedTotal}</Text>
+                    <View style={{ borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 12, gap: 8 }}>
+                      <View style={styles.checkoutDetailRow}>
+                        <Text style={[styles.checkoutDetailKey, { color: theme.textMuted }]}>Base Plan Price</Text>
+                        <Text style={[styles.checkoutDetailVal, { color: theme.text }]}>{formattedTotal}</Text>
                       </View>
-                      <View style={styles.darkDetailRow}>
-                        <Text style={styles.darkDetailKey}>Taxes / GST</Text>
-                        <Text style={{ color: '#94A3B8', fontSize: 13, fontWeight: '600' }}>Included</Text>
+                      <View style={styles.checkoutDetailRow}>
+                        <Text style={[styles.checkoutDetailKey, { color: theme.textMuted }]}>Taxes / GST</Text>
+                        <Text style={{ color: theme.textMuted, fontSize: 13, fontWeight: '600' }}>Included</Text>
                       </View>
-                      <View style={{ borderTopWidth: 1, borderTopColor: '#2A2C4A', paddingTop: 10, marginTop: 2, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <Text style={{ color: '#F8FAFC', fontSize: 15, fontWeight: '800' }}>Total Payable</Text>
-                        <Text style={{ color: '#34D399', fontSize: 20, fontWeight: '900', fontVariant: ['tabular-nums'] }}>
+                      <View style={{ borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 10, marginTop: 2, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={{ color: theme.text, fontSize: 15, fontWeight: '800' }}>Total Payable</Text>
+                        <Text style={{ color: theme.emerald, fontSize: 20, fontWeight: '900', fontVariant: ['tabular-nums'] }}>
                           {formattedTotal}
                         </Text>
                       </View>
                     </View>
 
-                    <Text style={{ color: '#94A3B8', fontSize: 11.5, marginTop: 10 }}>
+                    <Text style={{ color: theme.textMuted, fontSize: 11.5, marginTop: 10 }}>
                       {formatNextRenewalDate(selectedPlan, pendingOrder)}
                     </Text>
                   </View>
 
                   {/* 3. Supported Payment Methods & Trust Strip */}
-                  <View style={styles.darkCard}>
-                    <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '800', letterSpacing: 0.6, marginBottom: 10 }}>
+                  <View style={[styles.checkoutCard, { backgroundColor: theme.surface, borderColor: theme.border }, theme.shadow]}>
+                    <Text style={{ color: theme.textMuted, fontSize: 11, fontWeight: '800', letterSpacing: 0.6, marginBottom: 10 }}>
                       ACCEPTED PAYMENT METHODS
                     </Text>
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
@@ -1287,20 +1289,20 @@ export function SubscriptionsHubModal({
                             paddingHorizontal: 10,
                             paddingVertical: 6,
                             borderRadius: 10,
-                            backgroundColor: '#0F0F1A',
+                            backgroundColor: theme.surfaceAlt,
                             borderWidth: 1,
-                            borderColor: '#2A2C4A',
+                            borderColor: theme.border,
                           }}
                         >
-                          <Ionicons name={m.icon} size={14} color="#818CF8" />
-                          <Text style={{ color: '#E2E8F0', fontSize: 12, fontWeight: '700' }}>{m.label}</Text>
+                          <Ionicons name={m.icon} size={14} color={theme.primary} />
+                          <Text style={{ color: theme.text, fontSize: 12, fontWeight: '700' }}>{m.label}</Text>
                         </View>
                       ))}
                     </View>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Ionicons name="shield-checkmark-outline" size={15} color="#34D399" />
-                      <Text style={{ color: '#94A3B8', fontSize: 11.5, fontWeight: '600' }}>
-                        256-bit SSL Encrypted • Powered by Razorpay
+                      <Ionicons name="shield-checkmark-outline" size={15} color={theme.emerald} />
+                      <Text style={{ color: theme.textMuted, fontSize: 11.5, fontWeight: '600' }}>
+                        256-bit SSL Encrypted • Secure Payment Partner
                       </Text>
                     </View>
                   </View>
@@ -1313,8 +1315,8 @@ export function SubscriptionsHubModal({
                     paddingTop: 12,
                     paddingBottom: Platform.OS === 'ios' ? 8 : 14,
                     borderTopWidth: 1,
-                    borderTopColor: '#2A2C4A',
-                    backgroundColor: '#0F0F1A',
+                    borderTopColor: theme.border,
+                    backgroundColor: theme.surface,
                     gap: 10,
                   }}
                 >
@@ -1323,7 +1325,8 @@ export function SubscriptionsHubModal({
                     onPress={() => launchGatewayPayment(pendingOrder)}
                     style={({ pressed }) => [
                       {
-                        backgroundColor: busy ? '#3730A3' : pressed ? '#4338CA' : '#4F46E5',
+                        backgroundColor: theme.primary,
+                        opacity: busy ? 0.65 : pressed ? 0.88 : 1,
                         borderRadius: 14,
                         paddingVertical: 15,
                         alignItems: 'center',
@@ -1356,17 +1359,17 @@ export function SubscriptionsHubModal({
                         alignItems: 'center',
                         justifyContent: 'center',
                         borderWidth: 1,
-                        borderColor: '#2A2C4A',
-                        backgroundColor: pressed ? '#1A1B2E' : 'transparent',
+                        borderColor: theme.border,
+                        backgroundColor: pressed ? theme.surfaceAlt : theme.surface,
                       },
                       webCursor,
                     ]}
                   >
-                    <Text style={{ color: '#CBD5E1', fontSize: 13.5, fontWeight: '700' }}>
+                    <Text style={{ color: theme.text, fontSize: 13.5, fontWeight: '700' }}>
                       Verify Payment Status
                     </Text>
                   </Pressable>
-                  <Text style={{ color: '#64748B', fontSize: 11, textAlign: 'center' }}>
+                  <Text style={{ color: theme.textMuted, fontSize: 11, textAlign: 'center' }}>
                     Already completed payment? Tap to refresh your Pro status.
                   </Text>
                 </View>
@@ -1408,30 +1411,25 @@ const styles = StyleSheet.create({
   actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   twoColGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   plansGridWide: { flexDirection: 'row', gap: 12, alignItems: 'stretch' },
-  darkCard: {
-    backgroundColor: '#1A1B2E',
+  checkoutCard: {
     borderWidth: 1,
-    borderColor: '#2A2C4A',
     borderRadius: 16,
     padding: 16,
   },
-  darkDetailRow: {
+  checkoutDetailRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 12,
   },
-  darkDetailKey: { color: '#94A3B8', fontSize: 13, fontWeight: '600' },
-  darkDetailVal: { color: '#F8FAFC', fontSize: 13, fontWeight: '700', flexShrink: 1, textAlign: 'right' },
-  darkLabel: { color: '#94A3B8', fontSize: 10, fontWeight: '800', letterSpacing: 0.6, marginBottom: 5 },
-  darkInput: {
-    backgroundColor: '#0F0F1A',
+  checkoutDetailKey: { fontSize: 13, fontWeight: '600' },
+  checkoutDetailVal: { fontSize: 13, fontWeight: '700', flexShrink: 1, textAlign: 'right' },
+  checkoutLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6, marginBottom: 5 },
+  checkoutInput: {
     borderWidth: 1,
-    borderColor: '#2A2C4A',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    color: '#F8FAFC',
     fontSize: 13.5,
     fontWeight: '600',
   },

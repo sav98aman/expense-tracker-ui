@@ -64,8 +64,6 @@ export function AddScreen({
 
   const currencySymbol = getCurrencySymbol(settings?.Currency);
   const currentSalary = Number(settings?.MonthlySalary || 0);
-  const activeEntryRecordType = selectedCatObj?.type === 'Investment' ? 'Investment' : 'Expense';
-  const isInvestmentEntry = activeEntryRecordType === 'Investment';
 
   const visibleCategories = useMemo(
     () => (entryType === 'All' ? categories : categories.filter((c) => c.type === entryType)),
@@ -76,6 +74,9 @@ export function AddScreen({
     () => categories.find((c) => c.category === category) || visibleCategories[0] || null,
     [categories, visibleCategories, category]
   );
+
+  const activeEntryRecordType = selectedCatObj?.type === 'Investment' ? 'Investment' : 'Expense';
+  const isInvestmentEntry = activeEntryRecordType === 'Investment';
 
   const subCategories = useMemo(
     () => (Array.isArray(selectedCatObj?.subcategories) ? selectedCatObj.subcategories : []),
