@@ -22,7 +22,7 @@ export const PROD_ENV = {
   timings: {
     toastDurationMs: 4500,
     undoDurationMs: 6000,
-    minSplashMs: 2200,
+    minSplashMs: 450,
   },
   firebase: {
     apiKey: 'AIzaSyBpkwgu6einoJP71i7uoTO3sFxd2GvloMo',

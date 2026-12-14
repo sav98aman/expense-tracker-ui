@@ -7,7 +7,7 @@ import { AreaTrendChart, SemiGauge } from '../components/Charts';
 import { FinleyLogo } from '../components/ui/FinleyLogo';
 import { buildRichAnalytics } from '../utils/analytics';
 import { isNativeSmsSupported } from '../services/smsAutoReader';
-import { formatMoney, formatMonthLabel, getDaysInMonth, getShortMonthName } from '../utils/format';
+import { formatLocalTxTimestamp, formatMoney, formatMonthLabel, getDaysInMonth, getShortMonthName } from '../utils/format';
 import { RADII, useResponsive, webCursor } from '../theme';
 import { AppButton, Badge, Card, EmptyState, SectionHeader } from '../components/ui/AppPrimitives';
 
@@ -29,12 +29,15 @@ export function HomeScreen({
   onScanSmsNow,
   onReadClipboardSms,
   onOpenGuide,
+  onStartTour,
   onOpenSubscriptions,
   onOpenCategoriesModal,
 }) {
   const [filterMode, setFilterMode] = useState('All');
   const [expandedCat, setExpandedCat] = useState(null);
   const [showEmptyCats, setShowEmptyCats] = useState(false);
+  const [showSurplusInfo, setShowSurplusInfo] = useState(false);
+  const [showHealthInfo, setShowHealthInfo] = useState(false);
   const { isDesktop, isTablet, isWide, padX, gridGap } = useResponsive();
 
   const { summary, settings, transactions } = data;
@@ -56,18 +59,25 @@ export function HomeScreen({
     return { color: theme.emerald, bg: theme.emeraldSoft, tone: 'success', label: 'On Track' };
   };
 
-  const filteredCategories = useMemo(() => {
+  const matchingTypeCategories = useMemo(() => {
     let list = summary.categories;
     if (filterMode === 'Expense') list = list.filter((c) => c.type === 'Expense');
     else if (filterMode === 'Investment') list = list.filter((c) => c.type === 'Investment');
     else if (filterMode === 'Alert') {
       list = list.filter((c) => c.status === 'OVER_BUDGET' || c.status === 'NEAR_LIMIT');
     }
-    if (!showEmptyCats && filterMode !== 'Alert') {
-      list = list.filter((c) => c.actual > 0 || c.budget > 0);
-    }
     return list;
-  }, [summary.categories, filterMode, showEmptyCats]);
+  }, [summary.categories, filterMode]);
+
+  const filteredCategories = useMemo(() => {
+    if (!showEmptyCats && filterMode !== 'Alert') {
+      return matchingTypeCategories.filter((c) => c.actual > 0 || c.budget > 0);
+    }
+    return matchingTypeCategories;
+  }, [matchingTypeCategories, filterMode, showEmptyCats]);
+
+  const hasHiddenEmptyCats =
+    filterMode !== 'Alert' && filteredCategories.length < matchingTypeCategories.length;
 
   const burnMeta = useMemo(() => {
     const budget = Math.max(0, analytics.totalExpenseBudget || summary.salary);
@@ -239,8 +249,8 @@ export function HomeScreen({
         </View>
       ) : null}
 
-      {/* Quick Setup Prompt on Main Screen when user hasn't completed initial setup */}
-      {!data.user?.quickSetupDone && Number(settings?.MonthlySalary || 0) <= 0 ? (
+      {/* Quick Setup & Live Guided Tour Prompt when user hasn't finished initial setup */}
+      {(!data.user?.quickSetupDone || Number(settings?.MonthlySalary || 0) <= 0 || activeTx.length === 0) ? (
         <Card
           theme={theme}
           padding={16}
@@ -252,21 +262,54 @@ export function HomeScreen({
         >
           <View style={styles.rowBetween}>
             <View style={{ flex: 1, paddingRight: 8 }}>
-              <Badge label="QUICK SETUP REQUIRED" tone="primary" icon="flash" theme={theme} style={{ alignSelf: 'flex-start', marginBottom: 6 }} />
+              <Badge label="QUICK SETUP & TOUR" tone="primary" icon="flash" theme={theme} style={{ alignSelf: 'flex-start', marginBottom: 6 }} />
               <Text style={{ fontSize: 15, fontWeight: '800', color: theme.text }}>
-                Set your monthly income &amp; budget targets
+                {Number(settings?.MonthlySalary || 0) <= 0
+                  ? 'Set your monthly income & budget targets'
+                  : 'Complete your Finley walkthrough'}
               </Text>
               <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 3, lineHeight: 17 }}>
-                Takes 30 seconds so your daily Safe-to-Spend and Spend Pace reflect your real budget.
+                Takes 30 seconds — follow the live screen-by-screen tour or open setup directly.
               </Text>
             </View>
-            <AppButton
-              title="Start Setup"
-              icon="arrow-forward"
-              size="sm"
-              onPress={onOpenQuickSetup}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+            <Badge
+              label={Number(settings?.MonthlySalary || 0) > 0 ? '✓ Income Set' : '1. Set Income'}
+              tone={Number(settings?.MonthlySalary || 0) > 0 ? 'success' : 'neutral'}
               theme={theme}
             />
+            <Badge
+              label={activeTx.length > 0 ? '✓ First Entry' : '2. Add Entry'}
+              tone={activeTx.length > 0 ? 'success' : 'neutral'}
+              theme={theme}
+            />
+            <Badge
+              label={autoSmsEnabled ? '✓ Auto SMS' : '3. Alerts / SMS'}
+              tone={autoSmsEnabled ? 'success' : 'neutral'}
+              theme={theme}
+            />
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+            {Number(settings?.MonthlySalary || 0) <= 0 || !data.user?.quickSetupDone ? (
+              <AppButton
+                title="Start Setup"
+                icon="flash-outline"
+                size="sm"
+                onPress={onOpenQuickSetup}
+                theme={theme}
+              />
+            ) : null}
+            {onStartTour ? (
+              <AppButton
+                title="Walk Me Through"
+                icon="navigate-outline"
+                variant="secondary"
+                size="sm"
+                onPress={() => onStartTour(Number(settings?.MonthlySalary || 0) <= 0 ? 0 : 1)}
+                theme={theme}
+              />
+            ) : null}
           </View>
         </Card>
       ) : null}
@@ -321,24 +364,57 @@ export function HomeScreen({
               <Text style={[styles.heroValue, { color: theme.text }]}>
                 {formatMoney(summary.safeToSpendToday, settings, stealth)}
               </Text>
-              <Text style={{ fontSize: 12, color: theme.textMuted, fontWeight: '600', marginTop: 4 }}>
-                {summary.daysRemaining} days remaining • Surplus {formatMoney(summary.left, settings, stealth)}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                <Text style={{ fontSize: 12, color: theme.textMuted, fontWeight: '600' }}>
+                  {summary.daysRemaining} days remaining • Surplus {formatMoney(summary.left, settings, stealth)}
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    setShowSurplusInfo((v) => !v);
+                  }}
+                  hitSlop={8}
+                  style={webCursor}
+                >
+                  <Ionicons name="information-circle-outline" size={14} color={theme.textMuted} />
+                </Pressable>
+              </View>
+              {showSurplusInfo ? (
+                <Text style={{ fontSize: 11, color: theme.textSubtle, marginTop: 4, lineHeight: 15 }}>
+                  Surplus = Income ({formatMoney(summary.salary, settings, stealth)}) − Expenses ({formatMoney(summary.totalSpent, settings, stealth)}) − Invested ({formatMoney(summary.totalInvested, settings, stealth)})
+                  {analytics.totalExpenseBudget > 0 && summary.totalSpent > analytics.totalExpenseBudget
+                    ? ` • Over envelope cap by ${formatMoney(summary.totalSpent - analytics.totalExpenseBudget, settings, stealth)}`
+                    : ''}
+                </Text>
+              ) : null}
             </View>
 
-            <SemiGauge
-              value={analytics.healthScore}
-              max={100}
-              size={112}
-              strokeWidth={10}
-              color={analytics.healthScore >= 70 ? theme.emerald : analytics.healthScore >= 45 ? theme.amber : theme.rose}
-              trackColor={theme.surfaceAlt}
-              label={`${analytics.healthScore}`}
-              subLabel="HEALTH"
-              textColor={theme.text}
-              mutedColor={theme.textMuted}
-            />
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                setShowHealthInfo((v) => !v);
+              }}
+              style={webCursor}
+            >
+              <SemiGauge
+                value={analytics.healthScore}
+                max={100}
+                size={112}
+                strokeWidth={10}
+                color={analytics.healthScore >= 70 ? theme.emerald : analytics.healthScore >= 45 ? theme.amber : theme.rose}
+                trackColor={theme.surfaceAlt}
+                label={`${analytics.healthScore}`}
+                subLabel="HEALTH ⓘ"
+                textColor={theme.text}
+                mutedColor={theme.textMuted}
+              />
+            </Pressable>
           </View>
+          {showHealthInfo && analytics.healthBreakdown ? (
+            <Text style={{ fontSize: 11, color: theme.textSubtle, marginBottom: 10, lineHeight: 16 }}>
+              Health Score: Net Savings {analytics.healthBreakdown.savingsScore}/{analytics.healthBreakdown.savingsMax} • Budget {analytics.healthBreakdown.budgetScore}/{analytics.healthBreakdown.budgetMax} • Investing {analytics.healthBreakdown.investingScore}/{analytics.healthBreakdown.investingMax} • Tracking {analytics.healthBreakdown.trackingScore}/{analytics.healthBreakdown.trackingMax}
+            </Text>
+          ) : null}
 
           <View style={[styles.insetBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
             <View style={styles.insetCell}>
@@ -579,17 +655,19 @@ export function HomeScreen({
             theme={theme}
             right={
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <Pressable
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    setShowEmptyCats((v) => !v);
-                  }}
-                  style={webCursor}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: theme.textMuted }}>
-                    {showEmptyCats ? 'Hide empty' : `Show all (${summary.categories.length})`}
-                  </Text>
-                </Pressable>
+                {hasHiddenEmptyCats || showEmptyCats ? (
+                  <Pressable
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setShowEmptyCats((v) => !v);
+                    }}
+                    style={webCursor}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: theme.textMuted }}>
+                      {showEmptyCats ? 'Hide empty' : `Show all (${matchingTypeCategories.length})`}
+                    </Text>
+                  </Pressable>
+                ) : null}
                 <Pressable onPress={onOpenLedger} style={webCursor}>
                   <Text style={{ fontSize: 12, fontWeight: '800', color: theme.primary }}>View History ›</Text>
                 </Pressable>
@@ -677,9 +755,29 @@ export function HomeScreen({
                       </View>
                       <View style={styles.insetCell}>
                         <Text style={[styles.insetLabel, { color: theme.textMuted }]}>
-                          {c.remaining >= 0 ? 'REMAINING' : 'OVERSPENT'}
+                          {c.type === 'Investment'
+                            ? c.remaining >= 0
+                              ? 'TO TARGET'
+                              : 'EXTRA INVESTED'
+                            : c.remaining >= 0
+                              ? 'REMAINING'
+                              : 'OVERSPENT'}
                         </Text>
-                        <Text style={[styles.insetVal, { color: c.remaining >= 0 ? theme.emerald : theme.rose }]}>
+                        <Text
+                          style={[
+                            styles.insetVal,
+                            {
+                              color:
+                                c.type === 'Investment'
+                                  ? c.remaining >= 0
+                                    ? theme.text
+                                    : theme.emerald
+                                  : c.remaining >= 0
+                                    ? theme.emerald
+                                    : theme.rose,
+                            },
+                          ]}
+                        >
                           {formatMoney(Math.abs(c.remaining), settings, stealth)}
                         </Text>
                       </View>
@@ -718,16 +816,29 @@ export function HomeScreen({
                         {catTxs.length === 0 ? (
                           <Text style={{ fontSize: 12, color: theme.textMuted }}>No transactions logged yet.</Text>
                         ) : (
-                          catTxs.map((tx) => (
-                            <View key={tx.id} style={styles.expandRow}>
-                              <Text style={{ fontSize: 12, color: theme.textMuted, flex: 1 }} numberOfLines={1}>
-                                {tx.date} • {tx.merchant || tx.description || tx.paymentMode}
-                              </Text>
-                              <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text, fontVariant: ['tabular-nums'] }}>
-                                {formatMoney(tx.myShareAmount ?? tx.amount, settings, stealth)}
-                              </Text>
-                            </View>
-                          ))
+                          catTxs.map((tx) => {
+                            const isInv =
+                              tx.type === 'Investment' ||
+                              summary.categories.find((cat) => cat.category === tx.category)?.type === 'Investment';
+                            return (
+                              <View key={tx.id} style={styles.expandRow}>
+                                <Text style={{ fontSize: 12, color: theme.textMuted, flex: 1 }} numberOfLines={1}>
+                                  {tx.date} • {tx.merchant || tx.description || tx.paymentMode}
+                                </Text>
+                                <Text
+                                  style={{
+                                    fontSize: 12,
+                                    fontWeight: '800',
+                                    color: isInv ? theme.emerald : theme.text,
+                                    fontVariant: ['tabular-nums'],
+                                  }}
+                                >
+                                  {isInv ? '+' : ''}
+                                  {formatMoney(tx.myShareAmount ?? tx.amount, settings, stealth)}
+                                </Text>
+                              </View>
+                            );
+                          })
                         )}
                       </View>
                     ) : null}
@@ -760,7 +871,11 @@ export function HomeScreen({
               />
             ) : (
               <View style={{ gap: 2 }}>
-                {recentTx.map((tx, idx) => (
+                {recentTx.map((tx, idx) => {
+                  const isInv =
+                    tx.type === 'Investment' ||
+                    summary.categories.find((c) => c.category === tx.category)?.type === 'Investment';
+                  return (
                   <Pressable
                     key={tx.id}
                     onPress={onOpenLedger}
@@ -782,22 +897,23 @@ export function HomeScreen({
                         {tx.merchant || tx.category}
                       </Text>
                       <Text style={{ fontSize: 11, color: theme.textSubtle }} numberOfLines={1}>
-                        {tx.category} • {tx.date} • {tx.paymentMode}
+                        {tx.category} • {formatLocalTxTimestamp(tx).date}{formatLocalTxTimestamp(tx).time ? ` ${formatLocalTxTimestamp(tx).time}` : ''} • {tx.paymentMode}
                       </Text>
                     </View>
                     <Text
                       style={{
                         fontSize: 13,
                         fontWeight: '800',
-                        color: tx.type === 'Investment' ? theme.emerald : theme.text,
+                        color: isInv ? theme.emerald : theme.text,
                         fontVariant: ['tabular-nums'],
                       }}
                     >
-                      {tx.type === 'Investment' ? '+' : ''}
+                      {isInv ? '+' : ''}
                       {formatMoney(tx.myShareAmount ?? tx.amount, settings, stealth)}
                     </Text>
                   </Pressable>
-                ))}
+                  );
+                })}
               </View>
             )}
           </Card>

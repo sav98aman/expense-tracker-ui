@@ -114,18 +114,26 @@ export function buildRichAnalytics(data) {
   const hasAnyActiveTx = transactions.some((t) => !t.deleted);
   const hasActivity = hasAnyActiveTx || salary > 0;
   const savingsRate = salary > 0
-    ? Math.min(1, Math.max(0, (summary.totalInvested + Math.max(0, summary.left)) / salary))
+    ? Math.min(1, Math.max(0, (salary - summary.totalSpent) / salary))
     : 0;
   const budgetAdherence =
-    totalExpenseBudget > 0 ? Math.max(0, 1 - Math.max(0, summary.totalSpent - totalExpenseBudget) / totalExpenseBudget) : 1;
+    totalExpenseBudget > 0
+      ? Math.max(0, 1 - Math.max(0, summary.totalSpent - totalExpenseBudget) / totalExpenseBudget)
+      : (salary > 0 ? Math.max(0, 1 - Math.max(0, summary.totalSpent - salary) / salary) : 1);
   const invTarget = categories
     .filter((c) => c.type === 'Investment')
     .reduce((s, c) => s + Number(c.monthlyBudget || 0), 0);
   const invRatio = invTarget > 0 ? Math.min(1, summary.totalInvested / invTarget) : (summary.totalInvested > 0 ? 1 : 0.4);
+  const cashCoverage =
+    salary > 0 && summary.totalSpent > salary
+      ? Math.max(0.25, Math.min(1, salary / summary.totalSpent))
+      : 1;
   const savingsScore = hasActivity ? Math.round(savingsRate * 35) : 0;
   const budgetScore = hasActivity ? Math.round(budgetAdherence * 35) : 0;
-  const investingScore = hasActivity ? Math.round(invRatio * 20) : 0;
-  const trackingScore = hasAnyActiveTx ? 10 : (salary > 0 ? 5 : 0);
+  const investingScore = hasActivity ? Math.round(invRatio * cashCoverage * 20) : 0;
+  const trackingScore = hasAnyActiveTx
+    ? (summary.left < 0 && salary > 0 && summary.totalSpent > salary ? 5 : 10)
+    : (salary > 0 ? 5 : 0);
   const healthScore = hasActivity
     ? Math.min(100, savingsScore + budgetScore + investingScore + trackingScore)
     : 0;

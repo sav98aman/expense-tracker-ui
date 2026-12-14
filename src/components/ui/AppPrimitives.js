@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { RADII, TYPO, webCursor } from '../../theme';
+import { useWebModalBehavior } from '../BottomSheet';
 
 /**
  * Elevated SaaS Card container with consistent radius, border, and optional subtle tint.
@@ -344,7 +345,7 @@ export function SegmentedControl({ options, value, onChange, theme, style }) {
             ) : null}
             <Text
               style={{
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: active ? '800' : '600',
                 color: active ? theme.text : theme.textMuted,
               }}
@@ -419,10 +420,14 @@ export function ConfirmModal({
   onCancel,
   theme,
 }) {
+  useWebModalBehavior(Boolean(visible), onCancel);
+
   return (
     <Modal visible={Boolean(visible)} transparent animationType="fade" onRequestClose={onCancel}>
       <View style={[styles.confirmOverlay, { backgroundColor: theme.overlay }]}>
-        <View
+        <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} />
+        <Pressable
+          onPress={(e) => e?.stopPropagation?.()}
           style={[
             styles.confirmCard,
             { backgroundColor: theme.surface, borderColor: theme.border },
@@ -466,7 +471,7 @@ export function ConfirmModal({
               style={{ flex: 1 }}
             />
           </View>
-        </View>
+        </Pressable>
       </View>
     </Modal>
   );
@@ -622,7 +627,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     borderRadius: 9,
   },
   emptyBox: {

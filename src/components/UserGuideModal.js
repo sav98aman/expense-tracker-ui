@@ -1,8 +1,9 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { isNativeSmsSupported } from '../services/smsAutoReader';
-import { RADII, useResponsive, webCursor } from '../theme';
+import { webCursor } from '../theme';
+import { BottomSheet } from './BottomSheet';
 import { AppButton, Badge } from './ui/AppPrimitives';
 
 /**
@@ -125,6 +126,61 @@ function AnimatedStepPreview({ type, theme }) {
   );
 }
 
+export const GUIDE_STEPS = [
+  {
+    preview: 'budget',
+    badge: 'STEP 1 • SETUP',
+    title: 'Set Income & Budgets',
+    nav: 'Home -> Start Setup (or Settings -> Budget Targets)',
+    tourHint: 'Tap "Start Setup" below to enter your Monthly Income and auto-allocate budgets.',
+    actions: [
+      'Choose your currency and enter Monthly Income.',
+      'Pick a 50/30/20 split or set custom category limits.',
+    ],
+    ctaLabel: 'Go to Home',
+    target: 'home',
+  },
+  {
+    preview: 'add',
+    badge: 'STEP 2 • LOG EXPENSE',
+    title: 'Add Expenses in 3 Taps',
+    nav: 'Bottom Bar (+) / Sidebar New Transaction -> Save',
+    tourHint: 'Choose Debit or Invest, enter the ₹ amount, pick a category, and tap Save.',
+    actions: [
+      'Enter amount, pick Category + Sub-category + Payment Type.',
+      'Add optional Where (merchant) and Why note before saving.',
+    ],
+    ctaLabel: 'Open Add Entry',
+    target: 'add',
+  },
+  {
+    preview: 'sms',
+    badge: 'STEP 3 • AUTO CAPTURE',
+    title: 'Automatic SMS Tracking (Android)',
+    nav: 'Settings -> Auto-Read SMS -> Allow (or Share SMS to Finley)',
+    tourHint: 'Enable Auto-Read SMS alerts & push notification quiet hours from Settings.',
+    actions: [
+      'Reads bank/UPI debit SMS automatically; OTPs are skipped.',
+      'Blocked by Android? App Info -> ⋮ -> Allow restricted settings.',
+    ],
+    ctaLabel: 'Open Settings',
+    target: 'settings',
+  },
+  {
+    preview: 'recurring',
+    badge: 'STEP 4 • INSIGHTS & BILLS',
+    title: 'Analytics, Bills & Pro Reports',
+    nav: 'Insights Tab & Settings -> Recurring Bills / Pro Reports',
+    tourHint: 'Check your Daily Heatmap, Health Score, 50/30/20 mix, and export PDF/Excel reports.',
+    actions: [
+      'Track SIPs, rent, and OTT subscriptions with renewal reminders.',
+      'Inspect daily spending patterns and download monthly or yearly reports.',
+    ],
+    ctaLabel: 'Open Insights',
+    target: 'insights',
+  },
+];
+
 export function UserGuideModal({
   visible,
   onClose,
@@ -132,175 +188,94 @@ export function UserGuideModal({
   autoSmsEnabled,
   onEnableAutoSms,
   onNavigate,
+  onStartTour,
 }) {
-  const { isWide } = useResponsive();
-
-  const steps = [
-    {
-      preview: 'budget',
-      badge: 'STEP 1 • SETUP',
-      title: 'Set Income & Budgets',
-      nav: 'Home -> Start Setup (or Settings -> Budget Targets)',
-      actions: [
-        'Choose your currency and enter Monthly Income.',
-        'Pick a 50/30/20 split or set custom category limits.',
-      ],
-      ctaLabel: 'Go to Home',
-      target: 'home',
-    },
-    {
-      preview: 'add',
-      badge: 'STEP 2 • LOG EXPENSE',
-      title: 'Add Expenses in 3 Taps',
-      nav: 'Bottom Bar (+) / Sidebar New Transaction -> Save',
-      actions: [
-        'Enter amount, pick Category + Sub-category + Payment Type.',
-        'Add optional Where (merchant) and Why note before saving.',
-      ],
-      ctaLabel: 'Open Add Entry',
-      target: 'add',
-    },
-    {
-      preview: 'sms',
-      badge: 'STEP 3 • AUTO CAPTURE',
-      title: 'Automatic SMS Tracking (Android)',
-      nav: 'Settings -> Auto-Read SMS -> Allow (or Share SMS to Finley)',
-      actions: [
-        'Reads bank/UPI debit SMS automatically; OTPs are skipped.',
-        'Blocked by Android? App Info -> ⋮ -> Allow restricted settings.',
-      ],
-      ctaLabel: 'Open Settings',
-      target: 'settings',
-    },
-    {
-      preview: 'recurring',
-      badge: 'STEP 4 • BILLS & PLANS',
-      title: 'Recurring Bills & Pro Plans',
-      nav: 'Settings -> Manage Plan / Recurring Bills',
-      actions: [
-        'Track SIPs, rent, and OTT subscriptions with renewal reminders.',
-        'Upgrade anytime via UPI, cards, or net banking right inside the app.',
-      ],
-      ctaLabel: 'Open Bills Hub',
-      target: 'subscriptions',
-    },
-  ];
+  const steps = GUIDE_STEPS;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View
-        style={[
-          styles.overlay,
-          {
-            backgroundColor: theme.overlay,
-            justifyContent: isWide ? 'center' : 'flex-end',
-            padding: isWide ? 24 : 0,
-          },
-        ]}
-      >
+    <BottomSheet
+      isOpen={visible}
+      onClose={onClose}
+      title="Quick Step Guide"
+      subtitle="Visual actions & live cross-screen walkthrough"
+      theme={theme}
+      maxWidth={640}
+      footer={
+        <View style={[styles.actions, { marginTop: 0 }]}>
+          {onStartTour ? (
+            <AppButton
+              title="Walk Me Through"
+              icon="navigate-outline"
+              variant="primary"
+              onPress={() => {
+                onClose();
+                onStartTour(0);
+              }}
+              theme={theme}
+              style={{ flex: 1.2 }}
+            />
+          ) : null}
+          {isNativeSmsSupported() && !autoSmsEnabled ? (
+            <AppButton
+              title="Enable Auto SMS"
+              variant="emerald"
+              onPress={() => {
+                onClose();
+                onEnableAutoSms?.();
+              }}
+              theme={theme}
+              style={{ flex: 1 }}
+            />
+          ) : (
+            <AppButton title="Got It" variant="secondary" onPress={onClose} theme={theme} style={{ flex: 1 }} />
+          )}
+        </View>
+      }
+    >
+      {steps.map((s) => (
         <View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.border,
-              borderRadius: isWide ? RADII.xl : 0,
-              borderTopLeftRadius: 24,
-              borderTopRightRadius: 24,
-              maxWidth: 640,
-              width: '100%',
-              maxHeight: '90%',
-              alignSelf: 'center',
-            },
-            theme.shadowStrong,
-          ]}
+          key={s.title}
+          style={[styles.stepCard, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
         >
-          <View style={styles.header}>
-            <View>
-              <Text style={[styles.title, { color: theme.text }]}>Quick Step Guide</Text>
-              <Text style={{ fontSize: 12, color: theme.textMuted }}>
-                Visual actions &amp; exact navigation paths
-              </Text>
-            </View>
-            <Pressable onPress={onClose} hitSlop={10} style={webCursor}>
-              <Ionicons name="close-circle" size={26} color={theme.textMuted} />
-            </Pressable>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <Badge label={s.badge} tone="primary" theme={theme} />
+            {onNavigate ? (
+              <Pressable
+                onPress={() => {
+                  onClose();
+                  onNavigate(s.target);
+                }}
+                style={webCursor}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primary }}>
+                  {s.ctaLabel} ›
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 490 }}>
-            {steps.map((s) => (
-              <View
-                key={s.title}
-                style={[styles.stepCard, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
-              >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <Badge label={s.badge} tone="primary" theme={theme} />
-                  {onNavigate ? (
-                    <Pressable
-                      onPress={() => {
-                        onClose();
-                        onNavigate(s.target);
-                      }}
-                      style={webCursor}
-                    >
-                      <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primary }}>
-                        {s.ctaLabel} ›
-                      </Text>
-                    </Pressable>
-                  ) : null}
-                </View>
+          <Text style={[styles.stepTitle, { color: theme.text }]}>{s.title}</Text>
 
-                <Text style={[styles.stepTitle, { color: theme.text }]}>{s.title}</Text>
+          <View style={[styles.navPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <Ionicons name="navigate-outline" size={13} color={theme.emerald} />
+            <Text style={{ fontSize: 11, fontWeight: '700', color: theme.text, flex: 1 }}>
+              {s.nav}
+            </Text>
+          </View>
 
-                <View style={[styles.navPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                  <Ionicons name="navigate-outline" size={13} color={theme.emerald} />
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: theme.text, flex: 1 }}>
-                    {s.nav}
-                  </Text>
-                </View>
+          <AnimatedStepPreview type={s.preview} theme={theme} />
 
-                <AnimatedStepPreview type={s.preview} theme={theme} />
-
-                <View style={{ gap: 4, marginTop: 8 }}>
-                  {s.actions.map((line) => (
-                    <View key={line} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
-                      <Text style={{ fontSize: 12, color: theme.emerald, fontWeight: '900' }}>•</Text>
-                      <Text style={{ fontSize: 12, color: theme.textMuted, flex: 1, lineHeight: 17 }}>{line}</Text>
-                    </View>
-                  ))}
-                </View>
+          <View style={{ gap: 4, marginTop: 8 }}>
+            {s.actions.map((line) => (
+              <View key={line} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+                <Text style={{ fontSize: 12, color: theme.emerald, fontWeight: '900' }}>•</Text>
+                <Text style={{ fontSize: 12, color: theme.textMuted, flex: 1, lineHeight: 17 }}>{line}</Text>
               </View>
             ))}
-          </ScrollView>
-
-          <View style={styles.actions}>
-            {isNativeSmsSupported() && !autoSmsEnabled ? (
-              <>
-                <AppButton
-                  title="Open App Info"
-                  variant="secondary"
-                  onPress={() => Platform.OS !== 'web' && Linking.openSettings()}
-                  theme={theme}
-                  style={{ flex: 1 }}
-                />
-                <AppButton
-                  title="Enable Auto SMS"
-                  variant="emerald"
-                  onPress={() => {
-                    onClose();
-                    onEnableAutoSms?.();
-                  }}
-                  theme={theme}
-                  style={{ flex: 1.3 }}
-                />
-              </>
-            ) : (
-              <AppButton title="Got It" onPress={onClose} theme={theme} style={{ flex: 1 }} />
-            )}
           </View>
         </View>
-      </View>
-    </Modal>
+      ))}
+    </BottomSheet>
   );
 }
 

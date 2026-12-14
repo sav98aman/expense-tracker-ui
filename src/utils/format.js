@@ -23,12 +23,65 @@ export function formatMoney(amount, settings = {}, stealth = false) {
   }
 }
 
-export function todayIsoDate() {
-  const d = new Date();
+export function getClientTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    return '';
+  }
+}
+
+export function todayIsoDate(dateObj = new Date()) {
+  const d = dateObj instanceof Date && !Number.isNaN(dateObj.getTime()) ? dateObj : new Date();
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+export function buildOccurredAtIso(dateStr, fallbackMs) {
+  if (typeof fallbackMs === 'number' && Number.isFinite(fallbackMs)) {
+    return new Date(fallbackMs).toISOString();
+  }
+  const now = new Date();
+  const localToday = todayIsoDate(now);
+  if (!dateStr || dateStr === localToday) {
+    return now.toISOString();
+  }
+  const m = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) {
+    const localDt = new Date(
+      Number(m[1]),
+      Number(m[2]) - 1,
+      Number(m[3]),
+      now.getHours(),
+      now.getMinutes(),
+      now.getSeconds()
+    );
+    if (!Number.isNaN(localDt.getTime())) return localDt.toISOString();
+  }
+  return now.toISOString();
+}
+
+export function formatLocalTxTimestamp(tx) {
+  const raw = tx?.occurredAt;
+  if (raw) {
+    const d = new Date(raw);
+    if (!Number.isNaN(d.getTime())) {
+      const h = d.getHours();
+      const min = String(d.getMinutes()).padStart(2, '0');
+      const suffix = h >= 12 ? 'PM' : 'AM';
+      const h12 = h % 12 === 0 ? 12 : h % 12;
+      return {
+        date: todayIsoDate(d),
+        time: `${h12}:${min} ${suffix}`,
+      };
+    }
+  }
+  return {
+    date: tx?.date || '',
+    time: tx?.txTime || '',
+  };
 }
 
 export function shiftMonth(monthKey, delta) {

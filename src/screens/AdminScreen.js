@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { BottomSheet } from '../components/BottomSheet';
 import { api } from '../services/api';
 import { formatMoney } from '../utils/format';
 import { RADII, useResponsive, webCursor } from '../theme';
@@ -674,70 +674,46 @@ export function AdminScreen({ theme, currentUid, settings }) {
         </Card>
       )}
 
-      {/* User Records Modal */}
-      <Modal visible={Boolean(inspected)} transparent animationType="fade" onRequestClose={() => setInspected(null)}>
-        <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay, justifyContent: isWide ? 'center' : 'flex-end', padding: isWide ? 24 : 14 }]}>
-          <View
-            style={[
-              styles.modalCard,
-              {
-                backgroundColor: theme.surface,
-                borderColor: theme.border,
-                maxWidth: 580,
-                width: '100%',
-                alignSelf: 'center',
-              },
-              theme.shadowStrong,
-            ]}
-          >
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+      {/* User Records BottomSheet */}
+      <BottomSheet
+        isOpen={Boolean(inspected)}
+        onClose={() => setInspected(null)}
+        title={`${inspected?.user?.displayName || inspected?.user?.email || 'User'} Records`}
+        subtitle={`${inspected?.transactions?.length || 0} recent entries`}
+        theme={theme}
+        maxWidth={580}
+      >
+        {inspected?.transactions?.length ? (
+          inspected.transactions.map((t, idx) => (
+            <View
+              key={t.id}
+              style={[
+                styles.logRow,
+                idx < inspected.transactions.length - 1 && { borderBottomWidth: 1, borderBottomColor: theme.border },
+              ]}
+            >
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 17, fontWeight: '800', color: theme.text }} numberOfLines={1}>
-                  {inspected?.user?.displayName || inspected?.user?.email} Records
-                </Text>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text }}>{t.category}</Text>
                 <Text style={{ fontSize: 11, color: theme.textMuted }}>
-                  {inspected?.transactions?.length || 0} recent entries
+                  {t.date} • {t.merchant || t.description || t.paymentMode}
                 </Text>
               </View>
-              <Pressable onPress={() => setInspected(null)} style={webCursor}>
-                <Ionicons name="close-circle" size={24} color={theme.textMuted} />
-              </Pressable>
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: '800',
+                  color: t.type === 'Investment' ? theme.emerald : theme.text,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {formatMoney(t.myShareAmount, settings, false)}
+              </Text>
             </View>
-            <ScrollView style={{ maxHeight: 380 }}>
-              {inspected?.transactions?.length ? (
-                inspected.transactions.map((t, idx) => (
-                  <View
-                    key={t.id}
-                    style={[
-                      styles.logRow,
-                      idx < inspected.transactions.length - 1 && { borderBottomWidth: 1, borderBottomColor: theme.border },
-                    ]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text }}>{t.category}</Text>
-                      <Text style={{ fontSize: 11, color: theme.textMuted }}>
-                        {t.date} • {t.merchant || t.description || t.paymentMode}
-                      </Text>
-                    </View>
-                    <Text
-                      style={{
-                        fontSize: 13,
-                        fontWeight: '800',
-                        color: t.type === 'Investment' ? theme.emerald : theme.text,
-                        fontVariant: ['tabular-nums'],
-                      }}
-                    >
-                      {formatMoney(t.myShareAmount, settings, false)}
-                    </Text>
-                  </View>
-                ))
-              ) : (
-                <Text style={{ color: theme.textMuted, paddingVertical: 16 }}>No transactions logged yet.</Text>
-              )}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+          ))
+        ) : (
+          <Text style={{ color: theme.textMuted, paddingVertical: 16 }}>No transactions logged yet.</Text>
+        )}
+      </BottomSheet>
 
       {/* Admin Action Confirmation Modal */}
       <ConfirmModal

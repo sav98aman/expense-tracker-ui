@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { BottomSheet } from '../components/BottomSheet';
 import { CategoryBadge } from '../components/CategoryBadge';
-import { formatMoney } from '../utils/format';
+import { formatLocalTxTimestamp, formatMoney } from '../utils/format';
 import { RADII, useResponsive, webCursor } from '../theme';
 import {
   AppButton,
@@ -96,15 +97,25 @@ export function ExpensesScreen({
   const totals = useMemo(() => {
     let spent = 0;
     let invested = 0;
+    let expenseCount = 0;
+    let investCount = 0;
     let smsCount = 0;
     for (const t of filtered) {
       const amt = Number(t.myShareAmount ?? t.amount);
-      if (t.type === 'Investment') invested += amt;
-      else spent += amt;
+      const isInv =
+        t.type === 'Investment' ||
+        categories.find((c) => c.category === t.category)?.type === 'Investment';
+      if (isInv) {
+        invested += amt;
+        investCount += 1;
+      } else {
+        spent += amt;
+        expenseCount += 1;
+      }
       if (isSmsTx(t)) smsCount += 1;
     }
-    return { spent, invested, smsCount, count: filtered.length };
-  }, [filtered]);
+    return { spent, invested, expenseCount, investCount, smsCount, count: filtered.length };
+  }, [filtered, categories]);
 
   const grouped = useMemo(() => {
     const map = new Map();
@@ -132,6 +143,7 @@ export function ExpensesScreen({
     if (!editing || !(Number(editAmount) > 0)) return;
     setSavingEdit(true);
     try {
+      const targetCatObj = categories.find((c) => c.category === editCat);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       await onUpdate(editing.id, {
         amount: Number(editAmount),
@@ -140,6 +152,7 @@ export function ExpensesScreen({
         description: editDesc,
         category: editCat,
         subCategory: editSubCat,
+        type: targetCatObj?.type || editing.type,
         paymentMode: editMode,
         expectedUpdatedAt: editing.updatedAt,
       });
@@ -151,7 +164,6 @@ export function ExpensesScreen({
         cleanMerchant.length >= 3 &&
         !/^(bank \/ upi merchant|yourself|other)$/i.test(cleanMerchant)
       ) {
-        const targetCatObj = categories.find((c) => c.category === editCat);
         if (targetCatObj) {
           const existingSubs = targetCatObj.subcategories || [];
           if (!existingSubs.some((s) => s.toLowerCase() === cleanMerchant.toLowerCase())) {
@@ -174,7 +186,12 @@ export function ExpensesScreen({
       {!isWide ? (
         <View style={styles.headerRow}>
           <Text style={[styles.title, { color: theme.text }]}>History</Text>
-          <Badge label={`${totals.count} entries`} tone="neutral" theme={theme} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {totals.smsCount > 0 ? (
+              <Badge label={`${totals.smsCount} auto SMS`} tone="success" theme={theme} />
+            ) : null}
+            <Badge label={`${totals.count} entries`} tone="neutral" theme={theme} />
+          </View>
         </View>
       ) : null}
 
@@ -183,7 +200,7 @@ export function ExpensesScreen({
         <StatTile
           label="FILTERED SPENT"
           value={formatMoney(totals.spent, settings, stealth)}
-          hint={`${totals.count} matching records`}
+          hint={`${totals.expenseCount} expense ${totals.expenseCount === 1 ? 'record' : 'records'}`}
           icon="arrow-up-circle-outline"
           toneColor={theme.rose}
           theme={theme}
@@ -191,7 +208,11 @@ export function ExpensesScreen({
         <StatTile
           label="INVESTED"
           value={formatMoney(totals.invested, settings, stealth)}
-          hint={totals.smsCount > 0 ? `${totals.smsCount} auto-captured via SMS` : 'Wealth allocation'}
+          hint={
+            totals.investCount > 0
+              ? `${totals.investCount} investment ${totals.investCount === 1 ? 'record' : 'records'}`
+              : 'Wealth allocation'
+          }
           icon="trending-up-outline"
           toneColor={theme.emerald}
           theme={theme}
@@ -200,7 +221,11 @@ export function ExpensesScreen({
           <StatTile
             label="NET OUTFLOW"
             value={formatMoney(totals.spent + totals.invested, settings, stealth)}
-            hint="Combined tracked cashflow"
+            hint={
+              totals.smsCount > 0
+                ? `${totals.smsCount} auto-captured via SMS`
+                : 'Combined tracked cashflow'
+            }
             icon="wallet-outline"
             toneColor={theme.primary}
             theme={theme}
@@ -211,7 +236,7 @@ export function ExpensesScreen({
       {/* Search + Sort Bar */}
       <View style={[isWide ? styles.toolbarWide : undefined, { gap: 10, marginBottom: 10 }]}>
         <InputField
-          placeholder="Search category, merchant (where), note (why), UPI..."
+          placeholder="Search merchant, category, note, or UPI..."
           icon="search-outline"
           value={search}
           onChangeText={setSearch}
@@ -373,8 +398,12 @@ export function ExpensesScreen({
                   ]}
                 >
                   <View style={{ width: 120 }}>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text }}>{tx.date}</Text>
-                    <Text style={{ fontSize: 11, color: theme.textSubtle }}>{tx.txTime || '—'}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text }}>
+                      {formatLocalTxTimestamp(tx).date}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: theme.textSubtle }}>
+                      {formatLocalTxTimestamp(tx).time || '—'}
+                    </Text>
                   </View>
 
                   <View style={{ flex: 1.1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingRight: 8 }}>
@@ -489,20 +518,28 @@ export function ExpensesScreen({
                         <Text style={[styles.rowSub, { color: theme.textMuted }]} numberOfLines={2}>
                           {tx.merchant ? `${tx.merchant} • ` : ''}
                           {tx.subCategory ? `${tx.subCategory} • ` : ''}
-                          {tx.txTime ? `${tx.txTime} • ` : ''}
+                          {formatLocalTxTimestamp(tx).time ? `${formatLocalTxTimestamp(tx).time} • ` : ''}
                           {tx.paymentMode}
                           {tx.description ? ` • ${tx.description}` : ''}
                         </Text>
                       </View>
                       <View style={styles.rowRight}>
-                        <Text
-                          style={[
-                            styles.rowAmt,
-                            { color: tx.type === 'Investment' ? theme.emerald : theme.text },
-                          ]}
-                        >
-                          {formatMoney(tx.myShareAmount ?? tx.amount, settings, stealth)}
-                        </Text>
+                        {(() => {
+                          const isInv =
+                            tx.type === 'Investment' ||
+                            categories.find((c) => c.category === tx.category)?.type === 'Investment';
+                          return (
+                            <Text
+                              style={[
+                                styles.rowAmt,
+                                { color: isInv ? theme.emerald : theme.text },
+                              ]}
+                            >
+                              {isInv ? '+' : ''}
+                              {formatMoney(tx.myShareAmount ?? tx.amount, settings, stealth)}
+                            </Text>
+                          );
+                        })()}
                         <Ionicons name="chevron-forward" size={13} color={theme.textSubtle} />
                       </View>
                     </Pressable>
@@ -514,197 +551,176 @@ export function ExpensesScreen({
         )}
       </ScrollView>
 
-      {/* Edit / Inspect Entry Modal */}
-      <Modal visible={Boolean(editing)} transparent animationType="fade" onRequestClose={() => setEditing(null)}>
-        <View style={[styles.modalOverlay, { backgroundColor: theme.overlay, justifyContent: isWide ? 'center' : 'flex-end', padding: isWide ? 24 : 0 }]}>
-          <View
-            style={[
-              styles.modalCard,
-              {
-                backgroundColor: theme.surface,
-                borderColor: theme.border,
-                borderRadius: isWide ? RADII.xl : 0,
-                borderTopLeftRadius: 24,
-                borderTopRightRadius: 24,
-                maxWidth: 520,
-                width: '100%',
-                alignSelf: 'center',
-              },
-              theme.shadowStrong,
-            ]}
-          >
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <Text style={[styles.modalTitle, { color: theme.text, marginBottom: 0 }]}>Edit Transaction</Text>
-              <Pressable onPress={() => setEditing(null)} hitSlop={8} style={webCursor}>
-                <Ionicons name="close-circle" size={24} color={theme.textMuted} />
-              </Pressable>
-            </View>
-
-            <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
-              <InputField
-                label="Amount"
-                keyboardType="numeric"
-                value={editAmount}
-                onChangeText={setEditAmount}
-                theme={theme}
-                style={{ marginBottom: 12 }}
-              />
-
-              <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Category</Text>
-              <View style={styles.modalChips}>
-                {categories.map((c) => (
-                  <Pressable
-                    key={c.id}
-                    onPress={() => {
-                      setEditCat(c.category);
-                      setEditSubCat('');
-                    }}
-                    style={[
-                      styles.miniChip,
-                      {
-                        backgroundColor: editCat === c.category ? theme.primary : theme.surfaceAlt,
-                        borderColor: editCat === c.category ? theme.primary : theme.border,
-                      },
-                      webCursor,
-                    ]}
-                  >
-                    <Text style={[styles.miniChipText, { color: editCat === c.category ? '#fff' : theme.text }]}>
-                      {c.category}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-
-              {(categories.find((c) => c.category === editCat)?.subcategories || []).length > 0 ? (
-                <>
-                  <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Sub-Category</Text>
-                  <View style={styles.modalChips}>
-                    {(categories.find((c) => c.category === editCat)?.subcategories || []).map((sc) => (
-                      <Pressable
-                        key={sc}
-                        onPress={() => setEditSubCat((prev) => (prev === sc ? '' : sc))}
-                        style={[
-                          styles.miniChip,
-                          {
-                            backgroundColor: editSubCat === sc ? theme.emerald : theme.surfaceAlt,
-                            borderColor: editSubCat === sc ? theme.emerald : theme.border,
-                          },
-                          webCursor,
-                        ]}
-                      >
-                        <Text style={[styles.miniChipText, { color: editSubCat === sc ? '#fff' : theme.text }]}>
-                          {sc}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </>
-              ) : null}
-
-              <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Payment Type</Text>
-              <View style={styles.modalChips}>
-                {(paymentMethods.length ? paymentMethods.map((p) => p.name) : ['UPI', 'Card', 'Cash', 'NetBanking']).map((pm) => (
-                  <Pressable
-                    key={pm}
-                    onPress={() => setEditMode(pm)}
-                    style={[
-                      styles.miniChip,
-                      {
-                        backgroundColor: editMode === pm ? theme.indigo : theme.surfaceAlt,
-                        borderColor: editMode === pm ? theme.indigo : theme.border,
-                      },
-                      webCursor,
-                    ]}
-                  >
-                    <Text style={[styles.miniChipText, { color: editMode === pm ? '#fff' : theme.text }]}>
-                      {pm}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-
-              <InputField
-                label="Where (Merchant / Payee)"
-                placeholder="e.g. Swiggy, Amazon, Rajesh..."
-                value={editMerchant}
-                onChangeText={setEditMerchant}
-                theme={theme}
-                style={{ marginTop: 12 }}
-              />
-              <InputField
-                label="Why / Description"
-                placeholder="Optional note"
-                value={editDesc}
-                onChangeText={setEditDesc}
-                theme={theme}
-                style={{ marginTop: 10 }}
-              />
-
-              {onSaveCategory &&
-              String(editMerchant || '').trim().length >= 3 &&
-              !/^(bank \/ upi merchant|yourself|other)$/i.test(String(editMerchant || '').trim()) ? (
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    marginTop: 12,
-                    padding: 11,
-                    borderRadius: RADII.md,
-                    borderWidth: 1,
-                    borderColor: theme.border,
-                    backgroundColor: theme.surfaceAlt,
-                  }}
-                >
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
-                      Auto-map future SMS from &ldquo;{editMerchant.trim()}&rdquo;
-                    </Text>
-                    <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 1 }}>
-                      Saves keyword under {editCat} for automatic SMS matching
-                    </Text>
-                  </View>
-                  <Switch
-                    value={rememberSmsMapping}
-                    onValueChange={setRememberSmsMapping}
-                    trackColor={{ false: theme.borderStrong, true: theme.primary }}
-                    thumbColor="#FFFFFF"
-                  />
-                </View>
-              ) : null}
-            </ScrollView>
-
-            <View style={styles.modalBtns}>
-              <AppButton
-                icon="trash-outline"
-                variant="dangerSoft"
-                onPress={() => {
-                  const target = editing;
-                  setEditing(null);
-                  setConfirmDeleteTx(target);
-                }}
-                theme={theme}
-              />
-              <AppButton
-                title="Cancel"
-                variant="secondary"
-                onPress={() => setEditing(null)}
-                theme={theme}
-                style={{ flex: 1 }}
-              />
-              <AppButton
-                title="Save Changes"
-                variant="emerald"
-                loading={savingEdit}
-                onPress={saveEdit}
-                theme={theme}
-                style={{ flex: 1.4 }}
-              />
-            </View>
+      {/* Edit / Inspect Entry BottomSheet */}
+      <BottomSheet
+        isOpen={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title="Edit Transaction"
+        theme={theme}
+        maxWidth={520}
+        footer={
+          <View style={[styles.modalBtns, { marginTop: 0 }]}>
+            <AppButton
+              icon="trash-outline"
+              variant="dangerSoft"
+              onPress={() => {
+                const target = editing;
+                setEditing(null);
+                setConfirmDeleteTx(target);
+              }}
+              theme={theme}
+            />
+            <AppButton
+              title="Cancel"
+              variant="secondary"
+              onPress={() => setEditing(null)}
+              theme={theme}
+              style={{ flex: 1 }}
+            />
+            <AppButton
+              title="Save Changes"
+              variant="emerald"
+              loading={savingEdit}
+              onPress={saveEdit}
+              theme={theme}
+              style={{ flex: 1.4 }}
+            />
           </View>
+        }
+      >
+        <InputField
+          label="Amount"
+          keyboardType="numeric"
+          value={editAmount}
+          onChangeText={setEditAmount}
+          theme={theme}
+          style={{ marginBottom: 12 }}
+        />
+
+        <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Category</Text>
+        <View style={styles.modalChips}>
+          {categories.map((c) => (
+            <Pressable
+              key={c.id}
+              onPress={() => {
+                setEditCat(c.category);
+                setEditSubCat('');
+              }}
+              style={[
+                styles.miniChip,
+                {
+                  backgroundColor: editCat === c.category ? theme.primary : theme.surfaceAlt,
+                  borderColor: editCat === c.category ? theme.primary : theme.border,
+                },
+                webCursor,
+              ]}
+            >
+              <Text style={[styles.miniChipText, { color: editCat === c.category ? '#fff' : theme.text }]}>
+                {c.category}
+              </Text>
+            </Pressable>
+          ))}
         </View>
-      </Modal>
+
+        {(categories.find((c) => c.category === editCat)?.subcategories || []).length > 0 ? (
+          <>
+            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Sub-Category</Text>
+            <View style={styles.modalChips}>
+              {(categories.find((c) => c.category === editCat)?.subcategories || []).map((sc) => (
+                <Pressable
+                  key={sc}
+                  onPress={() => setEditSubCat((prev) => (prev === sc ? '' : sc))}
+                  style={[
+                    styles.miniChip,
+                    {
+                      backgroundColor: editSubCat === sc ? theme.emerald : theme.surfaceAlt,
+                      borderColor: editSubCat === sc ? theme.emerald : theme.border,
+                    },
+                    webCursor,
+                  ]}
+                >
+                  <Text style={[styles.miniChipText, { color: editSubCat === sc ? '#fff' : theme.text }]}>
+                    {sc}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        ) : null}
+
+        <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Payment Type</Text>
+        <View style={styles.modalChips}>
+          {(paymentMethods.length ? paymentMethods.map((p) => p.name) : ['UPI', 'Card', 'Cash', 'NetBanking']).map((pm) => (
+            <Pressable
+              key={pm}
+              onPress={() => setEditMode(pm)}
+              style={[
+                styles.miniChip,
+                {
+                  backgroundColor: editMode === pm ? theme.indigo : theme.surfaceAlt,
+                  borderColor: editMode === pm ? theme.indigo : theme.border,
+                },
+                webCursor,
+              ]}
+            >
+              <Text style={[styles.miniChipText, { color: editMode === pm ? '#fff' : theme.text }]}>
+                {pm}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <InputField
+          label="Where (Merchant / Payee)"
+          placeholder="e.g. Swiggy, Amazon, Rajesh..."
+          value={editMerchant}
+          onChangeText={setEditMerchant}
+          theme={theme}
+          style={{ marginTop: 12 }}
+        />
+        <InputField
+          label="Why / Description"
+          placeholder="Optional note"
+          value={editDesc}
+          onChangeText={setEditDesc}
+          theme={theme}
+          style={{ marginTop: 10 }}
+        />
+
+        {onSaveCategory &&
+        String(editMerchant || '').trim().length >= 3 &&
+        !/^(bank \/ upi merchant|yourself|other)$/i.test(String(editMerchant || '').trim()) ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              marginTop: 12,
+              padding: 11,
+              borderRadius: RADII.md,
+              borderWidth: 1,
+              borderColor: theme.border,
+              backgroundColor: theme.surfaceAlt,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
+                Auto-map future SMS from &ldquo;{editMerchant.trim()}&rdquo;
+              </Text>
+              <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 1 }}>
+                Saves keyword under {editCat} for automatic SMS matching
+              </Text>
+            </View>
+            <Switch
+              value={rememberSmsMapping}
+              onValueChange={setRememberSmsMapping}
+              trackColor={{ false: theme.borderStrong, true: theme.primary }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+        ) : null}
+      </BottomSheet>
 
       {/* Delete Confirmation Dialog */}
       <ConfirmModal

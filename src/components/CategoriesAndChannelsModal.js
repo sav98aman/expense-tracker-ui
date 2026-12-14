@@ -11,6 +11,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { RADII, useResponsive, webCursor } from '../theme';
+import { useWebModalBehavior } from './BottomSheet';
+import { formatMoney } from '../utils/format';
 import {
   AlertBanner,
   AppButton,
@@ -30,6 +32,7 @@ export function CategoriesAndChannelsModal({
   theme,
   categories = [],
   paymentMethods = [],
+  settings = {},
   onSaveCategory,
   onSavePaymentMethod,
 }) {
@@ -61,6 +64,16 @@ export function CategoriesAndChannelsModal({
 
   const activeCat = categories.find((c) => c.id === selectedCatId) || categories[0];
   const activeSubs = activeCat?.subcategories || [];
+  const totalExpenseCap = categories
+    .filter((c) => c.active !== false && c.type !== 'Investment')
+    .reduce((sum, c) => sum + Math.max(0, Number(c.monthlyBudget || 0)), 0);
+  const totalInvestTarget = categories
+    .filter((c) => c.active !== false && c.type === 'Investment')
+    .reduce((sum, c) => sum + Math.max(0, Number(c.monthlyBudget || 0)), 0);
+  const monthlyIncome = Math.max(0, Number(settings?.MonthlySalary || 0));
+  const capPct = monthlyIncome > 0 ? Math.round((totalExpenseCap / monthlyIncome) * 100) : 0;
+
+  useWebModalBehavior(Boolean(visible), onClose);
 
   return (
     <Modal visible={visible} transparent={isWide} animationType="fade" onRequestClose={onClose}>
@@ -70,7 +83,9 @@ export function CategoriesAndChannelsModal({
           isWide && { backgroundColor: theme.overlay, justifyContent: 'center', alignItems: 'center', padding: 24 },
         ]}
       >
-        <View
+        {isWide ? <Pressable style={StyleSheet.absoluteFill} onPress={onClose} /> : null}
+        <Pressable
+          onPress={(e) => e?.stopPropagation?.()}
           style={[
             styles.wrap,
             { backgroundColor: theme.bg },
@@ -204,6 +219,40 @@ export function CategoriesAndChannelsModal({
                 subtitle="Tap any category to rename, adjust budget, or manage sub-categories"
                 theme={theme}
               />
+
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  borderRadius: RADII.md,
+                  backgroundColor: theme.surfaceAlt,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  marginBottom: 12,
+                }}
+              >
+                <View style={{ minWidth: 0 }}>
+                  <Text style={[styles.microLabel, { color: theme.textMuted }]}>TOTAL EXPENSE CAP</Text>
+                  <Text style={{ fontSize: 13.5, fontWeight: '800', color: theme.text, marginTop: 2 }}>
+                    {formatMoney(totalExpenseCap, settings, false)}
+                    {monthlyIncome > 0
+                      ? ` / ${formatMoney(monthlyIncome, settings, false)} Income (${capPct}%)`
+                      : ''}
+                  </Text>
+                </View>
+                {totalInvestTarget > 0 ? (
+                  <Badge
+                    label={`Invest Target: ${formatMoney(totalInvestTarget, settings, false)}`}
+                    tone="success"
+                    theme={theme}
+                  />
+                ) : null}
+              </View>
 
               <View style={styles.chipRow}>
                 {categories.map((c) => {
@@ -407,7 +456,7 @@ export function CategoriesAndChannelsModal({
               </View>
             </Card>
           </ScrollView>
-        </View>
+        </Pressable>
       </View>
     </Modal>
   );

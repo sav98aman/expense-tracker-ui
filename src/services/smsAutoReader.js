@@ -1,5 +1,5 @@
 import { NativeEventEmitter, NativeModules, PermissionsAndroid, Platform } from 'react-native';
-import { formatTime12h, parseBankSmsClient } from '../utils/smsParser';
+import { formatTime12h, isDuplicateSmsTransaction, parseBankSmsClient } from '../utils/smsParser';
 
 const FinleySms = NativeModules.FinleySms;
 
@@ -92,7 +92,14 @@ export async function checkSmsPermissionGranted() {
   }
 }
 
-export async function scanInboxAndAutoLog({ categories, existingIds, saveTx, onFinishBatch, daysBack = 7 }) {
+export async function scanInboxAndAutoLog({
+  categories,
+  existingIds,
+  existingTransactions = [],
+  saveTx,
+  onFinishBatch,
+  daysBack = 7,
+}) {
   if (!isNativeSmsSupported()) return { added: 0, scanned: 0 };
   const hasPerm = await checkSmsPermissionGranted();
   if (!hasPerm) return { added: 0, scanned: 0 };
@@ -100,6 +107,7 @@ export async function scanInboxAndAutoLog({ categories, existingIds, saveTx, onF
   try {
     const sinceMs = Date.now() - daysBack * 24 * 60 * 60 * 1000;
     const messages = await FinleySms.readInbox(sinceMs, 100);
+    const sessionSeen = [...existingTransactions];
     let added = 0;
     let failed = 0;
 
@@ -111,12 +119,17 @@ export async function scanInboxAndAutoLog({ categories, existingIds, saveTx, onF
       if (parsed.ignored) continue;
 
       const tx = parsed.transaction;
-      if (existingIds.has(tx.id)) continue;
+      if (existingIds.has(tx.id) || isDuplicateSmsTransaction(tx, sessionSeen)) {
+        existingIds.add(tx.id);
+        continue;
+      }
 
       try {
         const res = await saveTx(tx);
+        const savedTx = res?.transaction || tx;
         // Mark only after the server confirms success. Failed saves remain retryable.
-        existingIds.add(res?.transaction?.id || tx.id);
+        existingIds.add(savedTx.id || tx.id);
+        sessionSeen.push(savedTx);
         if (!res?.deduplicated) added += 1;
       } catch (_err) {
         failed += 1;
@@ -136,7 +149,14 @@ export async function scanInboxAndAutoLog({ categories, existingIds, saveTx, onF
   }
 }
 
-export function subscribeToIncomingSms({ categories, existingIds, saveTx, onAfterAdd, onStatus }) {
+export function subscribeToIncomingSms({
+  categories,
+  existingIds,
+  existingTransactions = [],
+  saveTx,
+  onAfterAdd,
+  onStatus,
+}) {
   if (!isNativeSmsSupported()) return () => { };
   FinleySms.startListening();
   const emitter = new NativeEventEmitter(FinleySms);
@@ -152,11 +172,16 @@ export function subscribeToIncomingSms({ categories, existingIds, saveTx, onAfte
       }
 
       const tx = parsed.transaction;
-      if (existingIds.has(tx.id)) return;
+      if (existingIds.has(tx.id) || isDuplicateSmsTransaction(tx, existingTransactions)) {
+        existingIds.add(tx.id);
+        return;
+      }
 
       const res = await saveTx(tx);
+      const savedTx = res?.transaction || tx;
       // Only record success; otherwise this same SMS is retried by inbox scan/app activation.
-      existingIds.add(res?.transaction?.id || tx.id);
+      existingIds.add(savedTx.id || tx.id);
+      existingTransactions.push(savedTx);
 
       if (!res?.deduplicated) {
         await onAfterAdd?.(tx);
@@ -193,7 +218,7 @@ export async function readClipboardText() {
   return '';
 }
 
-export async function parseAndSaveSharedSms({ text, categories, existingIds, saveTx }) {
+export async function parseAndSaveSharedSms({ text, categories, existingIds, existingTransactions = [], saveTx }) {
   const clean = String(text || '').trim();
   if (!clean) return { ignored: true, reason: 'Empty SMS text' };
   const parsed = parseBankSmsClient(clean, categories, {
@@ -203,14 +228,17 @@ export async function parseAndSaveSharedSms({ text, categories, existingIds, sav
   if (parsed.ignored) return parsed;
 
   const tx = parsed.transaction;
-  if (existingIds?.has(tx.id)) {
+  if (existingIds?.has(tx.id) || isDuplicateSmsTransaction(tx, existingTransactions)) {
+    existingIds?.add(tx.id);
     return { ignored: false, deduplicated: true, transaction: tx };
   }
 
   try {
     const res = await saveTx(tx);
-    existingIds?.add(res?.transaction?.id || tx.id);
-    return { ignored: false, deduplicated: Boolean(res?.deduplicated), transaction: res?.transaction || tx };
+    const savedTx = res?.transaction || tx;
+    existingIds?.add(savedTx.id || tx.id);
+    existingTransactions.push(savedTx);
+    return { ignored: false, deduplicated: Boolean(res?.deduplicated), transaction: savedTx };
   } catch (err) {
     // Do not mark the SMS as seen. The caller can retry or rescan it.
     throw err;

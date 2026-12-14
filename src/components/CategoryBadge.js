@@ -24,7 +24,7 @@ export function getCategoryVisual(name = '') {
   return { icon: 'wallet-outline', color: EXTRA_COLORS[hash % EXTRA_COLORS.length], matched: false };
 }
 
-export function CategoryBadge({ name, icon: customIcon, size = 38, iconSize = 18 }) {
+export function CategoryBadge({ name, icon: customIcon, size = 38, iconSize = 18, inverted = false }) {
   const { icon, color, matched } = getCategoryVisual(name);
   const showEmoji = !matched && customIcon && customIcon !== '📌';
   return (
@@ -33,7 +33,7 @@ export function CategoryBadge({ name, icon: customIcon, size = 38, iconSize = 18
         width: size,
         height: size,
         borderRadius: Math.round(size * 0.34),
-        backgroundColor: `${color}1A`,
+        backgroundColor: inverted ? 'rgba(255,255,255,0.22)' : `${color}1A`,
         alignItems: 'center',
         justifyContent: 'center',
       }}
@@ -41,7 +41,7 @@ export function CategoryBadge({ name, icon: customIcon, size = 38, iconSize = 18
       {showEmoji ? (
         <Text style={{ fontSize: Math.max(12, iconSize) }}>{customIcon}</Text>
       ) : (
-        <Ionicons name={icon} size={iconSize} color={color} />
+        <Ionicons name={icon} size={iconSize} color={inverted ? '#FFFFFF' : color} />
       )}
     </View>
   );

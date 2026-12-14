@@ -1,5 +1,7 @@
+import { Linking, Platform } from 'react-native';
 import { ENDPOINTS, buildApiUrl } from '../config/endpoints';
 import { ENV_CONFIG } from '../config/env';
+import { getClientTimeZone } from '../utils/format';
 import { auth } from './firebase';
 import {
   clearSession,
@@ -50,12 +52,14 @@ async function tryRecoverSession(path, user) {
 async function request(path, options = {}, attempt = 0, retriedAuth = false) {
   const user = auth?.currentUser;
   const token = user ? await user.getIdToken() : getSessionToken();
+  const clientTz = getClientTimeZone();
 
   try {
     const res = await fetch(buildApiUrl(path), {
       ...options,
       headers: {
         'Content-Type': 'application/json',
+        ...(clientTz ? { 'X-Client-Timezone': clientTz } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(options.headers || {}),
       },
@@ -183,6 +187,62 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+
+  // PDF & Excel Financial Reports
+  previewReport: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
+    ).toString();
+    return request(ENDPOINTS.REPORTS.PREVIEW(qs));
+  },
+  downloadReport: async (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
+    ).toString();
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const user = auth?.currentUser;
+      const token = user ? await user.getIdToken() : getSessionToken();
+      const clientTz = getClientTimeZone();
+      const res = await fetch(buildApiUrl(ENDPOINTS.REPORTS.EXPORT(qs)), {
+        headers: {
+          ...(clientTz ? { 'X-Client-Timezone': clientTz } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        let json = {};
+        try {
+          json = text ? JSON.parse(text) : {};
+        } catch {
+          json = {};
+        }
+        const err = new Error(json.error?.message || `Export failed (${res.status})`);
+        err.code = json.error?.code;
+        err.details = json.error?.details || null;
+        throw err;
+      }
+      const blob = await res.blob();
+      const disp = res.headers.get('content-disposition') || '';
+      const fnMatch = disp.match(/filename="?([^"]+)"?/i);
+      const ext = String(params.format || 'pdf').toLowerCase() === 'xlsx' ? 'xlsx' : 'pdf';
+      const filename = fnMatch?.[1] || `finley-report.${ext}`;
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+      return { filename };
+    }
+    const linkData = await request(ENDPOINTS.REPORTS.EXPORT_LINK(qs), { method: 'POST' });
+    if (linkData?.relativePath) {
+      await Linking.openURL(buildApiUrl(linkData.relativePath));
+    }
+    return linkData;
+  },
 
   // Admin role-only APIs
   adminOverview: (page = 0, size = 50) => request(ENDPOINTS.ADMIN.OVERVIEW(page, size)),

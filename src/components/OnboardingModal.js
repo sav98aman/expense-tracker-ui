@@ -5,6 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { isNativeSmsSupported } from '../services/smsAutoReader';
 import { ENV_CONFIG } from '../config/env';
 import { RADII, useResponsive, webCursor } from '../theme';
+import { useWebModalBehavior } from './BottomSheet';
 import { formatMoney } from '../utils/format';
 import { AlertBanner, AppButton, Badge, Card, InputField } from './ui/AppPrimitives';
 
@@ -253,6 +254,8 @@ export function OnboardingModal({
     }
   }
 
+  useWebModalBehavior(Boolean(visible), onSkip);
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onSkip}>
       <View
@@ -265,7 +268,9 @@ export function OnboardingModal({
           },
         ]}
       >
-        <View
+        <Pressable style={StyleSheet.absoluteFill} onPress={onSkip} />
+        <Pressable
+          onPress={(e) => e?.stopPropagation?.()}
           style={[
             styles.sheet,
             {
@@ -282,6 +287,11 @@ export function OnboardingModal({
             theme.shadowStrong,
           ]}
         >
+          {!isWide ? (
+            <View style={{ alignItems: 'center', marginBottom: 8 }}>
+              <View style={{ width: 40, height: 5, borderRadius: 99, backgroundColor: '#CBD5E1' }} />
+            </View>
+          ) : null}
           {/* Header + Step Progress */}
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
@@ -673,7 +683,7 @@ export function OnboardingModal({
               />
             )}
           </View>
-        </View>
+        </Pressable>
       </View>
     </Modal>
   );

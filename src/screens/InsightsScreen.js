@@ -3,12 +3,13 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { DonutChart, MonthComparisonChart, SemiGauge } from '../components/Charts';
+import { ReportExportModal } from '../components/ReportExportModal';
 import { api } from '../services/api';
 import { CHART_PALETTE, RADII, useResponsive, webCursor } from '../theme';
 import { buildRichAnalytics } from '../utils/analytics';
-import { formatMoney } from '../utils/format';
+import { formatMoney, todayIsoDate } from '../utils/format';
 import { checkRouteAccess } from '../utils/planAccess';
-import { Badge, Card, EmptyState, SectionHeader, SegmentedControl, StatTile } from '../components/ui/AppPrimitives';
+import { AppButton, Badge, Card, EmptyState, SectionHeader, SegmentedControl, StatTile } from '../components/ui/AppPrimitives';
 
 const LEVELS = [
   { key: 'beginner', label: 'Overview', icon: 'pie-chart-outline' },
@@ -25,6 +26,7 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
   const [simCategory, setSimCategory] = useState(null);
   const [selectedDay, setSelectedDay] = useState(null);
   const [selectedWeek, setSelectedWeek] = useState(null);
+  const [exportOpen, setExportOpen] = useState(false);
 
   const { isDesktop, isWide, padX, gridGap } = useResponsive();
 
@@ -167,8 +169,10 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
   const maxHeat = Math.max(1, ...Array.from(analytics.dailyMap.values()));
   const totalModeAmt = Math.max(1, analytics.paymentModes.reduce((s, m) => s + m.amount, 0));
 
+  const todayIso = todayIsoDate();
+  const todayDayInMonth = todayIso.slice(0, 7) === monthKey ? Number(todayIso.slice(8, 10)) : null;
   const activeDayList = Array.from(analytics.dailyMap.keys()).sort((a, b) => b - a);
-  const activeDay = selectedDay ?? analytics.defaultActiveDay ?? activeDayList[0] ?? 1;
+  const activeDay = selectedDay ?? todayDayInMonth ?? analytics.defaultActiveDay ?? activeDayList[0] ?? 1;
   const activeDaySpent = analytics.dailyMap.get(activeDay) || 0;
   const activeDayInv = analytics.dailyInvMap.get(activeDay) || 0;
   const activeDayTxs = analytics.dailyTxMap.get(activeDay) || [];
@@ -214,8 +218,16 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
           />
         )}
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {loading ? <ActivityIndicator size="small" color={theme.primary} /> : null}
+          <AppButton
+            title="Export PDF / Excel"
+            icon="download-outline"
+            variant="secondary"
+            size="sm"
+            onPress={() => setExportOpen(true)}
+            theme={theme}
+          />
           <Badge
             label={`Health Score ${analytics.healthScore}/100`}
             tone={analytics.healthScore >= 70 ? 'success' : analytics.healthScore >= 45 ? 'warning' : 'danger'}
@@ -485,7 +497,10 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
                         : intensity > 0.2
                           ? theme.amber
                           : theme.emerald;
+                  const isToday = todayDayInMonth === day;
                   const isSel = activeDay === day;
+                  const borderColor = isToday ? theme.text : (isSel ? theme.primary : 'transparent');
+                  const borderWidth = isToday || isSel ? 2.5 : 1;
                   return (
                     <Pressable
                       key={day}
@@ -497,8 +512,8 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
                         styles.heatCell,
                         {
                           backgroundColor: bg,
-                          borderWidth: isSel ? 2.5 : 1,
-                          borderColor: isSel ? theme.text : 'transparent',
+                          borderWidth,
+                          borderColor,
                         },
                         webCursor,
                       ]}
@@ -996,6 +1011,17 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
         </View>
         );
       })()}
+
+      <ReportExportModal
+        visible={exportOpen}
+        onClose={() => setExportOpen(false)}
+        theme={theme}
+        monthKey={monthKey}
+        settings={settings}
+        stealth={stealth}
+        subscription={fullData?.subscription}
+        onOpenMembership={onOpenMembership}
+      />
     </ScrollView>
   );
 }

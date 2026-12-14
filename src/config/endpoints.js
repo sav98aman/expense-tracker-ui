@@ -51,6 +51,11 @@ export const ENDPOINTS = {
     TOKEN: `${P}/notifications/token`,
     PREFERENCES: `${P}/notifications/preferences`,
   },
+  REPORTS: {
+    PREVIEW: (qs) => `${P}/reports/preview?${qs}`,
+    EXPORT: (qs) => `${P}/reports/export?${qs}`,
+    EXPORT_LINK: (qs) => `${P}/reports/export-link?${qs}`,
+  },
   ADMIN: {
     OVERVIEW: (page = 0, size = 50) =>
       `${P}/admin/overview?page=${encodeURIComponent(page)}&size=${encodeURIComponent(size)}`,

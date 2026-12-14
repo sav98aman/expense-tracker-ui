@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Modal,
   Linking,
   Platform,
@@ -7,15 +9,20 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { WebView } from 'react-native-webview';
 import { api } from '../services/api';
 import { ENV_CONFIG } from '../config/env';
 import { formatMoney } from '../utils/format';
+import { todayIsoDate } from '../utils/format';
 import { RADII, useResponsive, webCursor } from '../theme';
+import { useWebModalBehavior } from './BottomSheet';
 import {
   AlertBanner,
   AppButton,
@@ -58,14 +65,19 @@ export function SubscriptionsHubModal({
   const [confirmDeleteItem, setConfirmDeleteItem] = useState(null);
   const [confirmCancelPlan, setConfirmCancelPlan] = useState(false);
   const [rzpCheckoutOpen, setRzpCheckoutOpen] = useState(false);
+  const [gatewayWebViewOpen, setGatewayWebViewOpen] = useState(false);
   const [mobileCheckoutUrl, setMobileCheckoutUrl] = useState('');
+  const [billingName, setBillingName] = useState(data?.user?.displayName || '');
+  const [billingEmail, setBillingEmail] = useState(data?.user?.email || '');
+  const [billingPhone, setBillingPhone] = useState(data?.user?.phoneNumber || data?.settings?.Phone || '');
+  const [editingBilling, setEditingBilling] = useState(false);
 
   const [showForm, setShowForm] = useState(false);
   const [recName, setRecName] = useState('');
   const [recAmount, setRecAmount] = useState('');
   const [recCycle, setRecCycle] = useState('MONTHLY');
   const [recCategory, setRecCategory] = useState('Bills & Utilities');
-  const [recNextDate, setRecNextDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [recNextDate, setRecNextDate] = useState(() => todayIsoDate());
   const [recPaymentMode, setRecPaymentMode] = useState(data?.paymentMethods?.[0]?.name || 'UPI');
   const [recAutoLog, setRecAutoLog] = useState(true);
 
@@ -82,6 +94,9 @@ export function SubscriptionsHubModal({
       setLivePlans(data?.subscription?.plans || []);
       setRecurringItems(data?.recurringSubscriptions || []);
       setRecurringSummary(data?.recurringSummary || {});
+      setBillingName((prev) => prev || data?.user?.displayName || '');
+      setBillingEmail((prev) => prev || data?.user?.email || '');
+      setBillingPhone((prev) => prev || data?.user?.phoneNumber || data?.settings?.Phone || '');
       refreshAll();
     }
   }, [visible, initialTab]);
@@ -143,24 +158,59 @@ export function SubscriptionsHubModal({
     });
   }
 
-  async function launchCheckoutUi(checkout) {
-    if (!checkout) return;
+  function formatCheckoutAmount(amountVal, currencyCode = 'INR') {
+    const num = Number(amountVal || 0);
+    const fixed = Number.isFinite(num) ? num.toFixed(2) : '0.00';
+    const [intPart, decPart] = fixed.split('.');
+    if (String(currencyCode || 'INR').toUpperCase() === 'USD') {
+      return `$${Number(intPart).toLocaleString('en-US')}.${decPart}`;
+    }
+    return `₹${Number(intPart).toLocaleString('en-IN')}.${decPart}`;
+  }
 
-    const reusedNote = checkout.reusedOrder ? ' (Resumed existing pending order • date refreshed)' : '';
+  function formatNextRenewalDate(planObj, orderObj) {
+    const cycle = String(planObj?.billingCycle || (String(orderObj?.planCode || '').includes('ANNUAL') ? 'YEARLY' : 'MONTHLY')).toUpperCase();
+    const d = new Date();
+    if (cycle === 'YEARLY' || cycle === 'ANNUAL') {
+      d.setFullYear(d.getFullYear() + 1);
+      return `Billed annually • Next renewal on ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    }
+    d.setMonth(d.getMonth() + 1);
+    return `Billed monthly • Next renewal on ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  }
+
+  function validateBillingDetails() {
+    const cleanName = String(billingName || '').trim() || `${ENV_CONFIG.appName} Member`;
+    const cleanEmail = String(billingEmail || '').trim();
+    const cleanDigits = String(billingPhone || '').replace(/[^0-9]/g, '');
+    if (!cleanEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+      setEditingBilling(true);
+      Alert.alert('Email Required', 'Please enter a valid email address in Account & Billing Details before proceeding.');
+      return null;
+    }
+    if (cleanDigits.length < 10) {
+      setEditingBilling(true);
+      Alert.alert('Phone Number Required', 'Please add your 10-digit mobile number in Account & Billing Details for UPI/Card checkout prefill.');
+      return null;
+    }
+    return { name: cleanName, email: cleanEmail, contact: cleanDigits };
+  }
+
+  async function launchGatewayPayment(checkout) {
+    if (!checkout) return;
+    const prefill = validateBillingDetails();
+    if (!prefill) return;
+
     if (checkout.mode === 'demo') {
-      setBanner({
-        type: 'ok',
-        text: `Order ready for ${checkout.planName}${reusedNote}. Tap "Approve Sandbox Payment" below.`,
-      });
+      await handleVerifyPending(true);
       return;
     }
 
     if (Platform.OS === 'web') {
       if (checkout.provider === 'RAZORPAY' && checkout.keyId && checkout.providerOrderId) {
+        setBusy(true);
         try {
           const RazorpayCtor = await loadRazorpayWebScript();
-          // Temporarily yield RN Web Modal focus trap while Razorpay's inline overlay is active
-          setRzpCheckoutOpen(true);
           const rzp = new RazorpayCtor({
             key: checkout.keyId,
             amount: String(Math.round(Number(checkout.amount || 0) * 100)),
@@ -169,9 +219,9 @@ export function SubscriptionsHubModal({
             description: checkout.planName || checkout.planCode,
             order_id: checkout.providerOrderId,
             prefill: {
-              name: data?.user?.displayName || `${ENV_CONFIG.appName} User`,
-              email: data?.user?.email || ENV_CONFIG.fallbackUserEmail,
-              contact: ENV_CONFIG.fallbackContactNumber,
+              name: prefill.name,
+              email: prefill.email,
+              contact: prefill.contact,
             },
             config: {
               display: {
@@ -187,6 +237,7 @@ export function SubscriptionsHubModal({
             },
             handler: async (resp) => {
               setRzpCheckoutOpen(false);
+              setGatewayWebViewOpen(false);
               setBusy(true);
               try {
                 const res = await api.verifySubscriptionCheckout({
@@ -203,6 +254,7 @@ export function SubscriptionsHubModal({
                 });
                 await onRefreshBootstrap?.();
               } catch (err) {
+                Alert.alert('Verification Failed', err.message || 'Payment verification failed.');
                 setBanner({ type: 'err', text: err.message || 'Payment verification failed.' });
               } finally {
                 setBusy(false);
@@ -210,38 +262,46 @@ export function SubscriptionsHubModal({
             },
             modal: {
               ondismiss: () => {
-                setRzpCheckoutOpen(false);
+                setBusy(false);
                 setBanner({
                   type: 'ok',
-                  text: 'Payment checkout paused. Tap "Continue Payment" below to resume.',
+                  text: 'Payment paused. Tap "Pay Now" to resume or "Verify Payment Status" if debited.',
                 });
               },
             },
           });
+          setBusy(false);
           rzp.open();
           return;
-        } catch {
-          setRzpCheckoutOpen(false);
-          // Fallback to order card below if script blocked by browser extension
+        } catch (err) {
+          setBusy(false);
+          Alert.alert('Checkout Unavailable', err?.message || 'Could not open Razorpay payment gateway.');
         }
       }
-
-      setBanner({
-        type: 'ok',
-        text: 'Checkout order ready. Tap "Continue Payment" below to complete payment.',
-      });
       return;
     }
 
-    // Keep mobile checkout inside Finley; external payment app intents still open through Android.
-    if (checkout.checkoutUrl) {
-      setBanner({
-        type: 'ok',
-        text: 'Secure checkout is ready.',
-      });
-      setMobileCheckoutUrl(checkout.checkoutUrl);
-      setRzpCheckoutOpen(true);
+    if (!checkout.checkoutUrl) {
+      Alert.alert('Checkout Unavailable', 'Payment gateway URL is missing. Please retry order creation.');
+      return;
     }
+    const sep = checkout.checkoutUrl.includes('?') ? '&' : '?';
+    const urlWithPrefill =
+      `${checkout.checkoutUrl}${sep}name=${encodeURIComponent(prefill.name)}` +
+      `&email=${encodeURIComponent(prefill.email)}` +
+      `&contact=${encodeURIComponent(prefill.contact)}` +
+      `&autoOpen=1`;
+    setMobileCheckoutUrl(urlWithPrefill);
+    setGatewayWebViewOpen(true);
+  }
+
+  async function launchCheckoutUi(checkout) {
+    if (!checkout) return;
+    setGatewayWebViewOpen(false);
+    if (checkout.checkoutUrl) {
+      setMobileCheckoutUrl(checkout.checkoutUrl);
+    }
+    setRzpCheckoutOpen(true);
   }
 
   async function handleStartCheckout(planCode) {
@@ -258,8 +318,11 @@ export function SubscriptionsHubModal({
       await launchCheckoutUi(checkout);
     } catch (err) {
       setRzpCheckoutOpen(false);
+      setGatewayWebViewOpen(false);
       setMobileCheckoutUrl('');
-      setBanner({ type: 'err', text: err.message || 'Checkout initialization failed.' });
+      const msg = err?.message || 'Checkout initialization failed.';
+      Alert.alert('Checkout Error', msg);
+      setBanner({ type: 'err', text: msg });
     } finally {
       setBusy(false);
     }
@@ -278,11 +341,14 @@ export function SubscriptionsHubModal({
       setSubOverview(res.overview);
       setPendingOrder(null);
       setRzpCheckoutOpen(false);
+      setGatewayWebViewOpen(false);
       setMobileCheckoutUrl('');
       setBanner({ type: 'ok', text: `${res.overview?.current?.planName || 'Pro'} membership is now ACTIVE!` });
       await onRefreshBootstrap?.();
     } catch (err) {
-      setBanner({ type: 'err', text: err.message || 'Payment not verified yet.' });
+      const msg = err?.message || 'Payment not verified yet.';
+      if (rzpCheckoutOpen) Alert.alert('Payment Status', msg);
+      setBanner({ type: 'err', text: msg });
     } finally {
       setBusy(false);
     }
@@ -386,6 +452,16 @@ export function SubscriptionsHubModal({
   const plans = livePlans?.length ? livePlans : (subOverview?.plans || []);
   const isCurrencyUsd = settings.Currency === 'USD';
 
+  useWebModalBehavior(Boolean(visible && !rzpCheckoutOpen), onClose);
+  useWebModalBehavior(Boolean(rzpCheckoutOpen && pendingOrder), () => {
+    if (gatewayWebViewOpen) {
+      setGatewayWebViewOpen(false);
+    } else {
+      setRzpCheckoutOpen(false);
+      setMobileCheckoutUrl('');
+    }
+  });
+
   return (
     <>
     <Modal visible={visible && !rzpCheckoutOpen} transparent={isWide} animationType="fade" onRequestClose={onClose}>
@@ -395,7 +471,9 @@ export function SubscriptionsHubModal({
           isWide && { backgroundColor: theme.overlay, justifyContent: 'center', alignItems: 'center', padding: 24 },
         ]}
       >
-        <View
+        {isWide ? <Pressable style={StyleSheet.absoluteFill} onPress={onClose} /> : null}
+        <Pressable
+          onPress={(e) => e?.stopPropagation?.()}
           style={[
             styles.wrap,
             { backgroundColor: theme.bg },
@@ -442,9 +520,6 @@ export function SubscriptionsHubModal({
                 </Text>
               </View>
             </View>
-            <Pressable onPress={onClose} hitSlop={10} style={webCursor}>
-              <Ionicons name="close-circle" size={26} color={theme.textMuted} />
-            </Pressable>
           </View>
 
           {gateNotice?.message ? (
@@ -471,13 +546,13 @@ export function SubscriptionsHubModal({
               <>
                 <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
                   <StatTile
-                    label="MONTHLY BURN"
+                    label="MONTHLY"
                     value={formatMoney(recurringSummary.monthlyTotal || 0, settings, false)}
                     toneColor={theme.primary}
                     theme={theme}
                   />
                   <StatTile
-                    label="YEARLY EST."
+                    label="YEARLY"
                     value={formatMoney(recurringSummary.yearlyProjection || 0, settings, false)}
                     toneColor={theme.amber}
                     theme={theme}
@@ -908,7 +983,7 @@ export function SubscriptionsHubModal({
               </>
             )}
           </ScrollView>
-        </View>
+        </Pressable>
       </View>
 
       <ConfirmModal
@@ -941,73 +1016,365 @@ export function SubscriptionsHubModal({
       />
     </Modal>
     <Modal
-      visible={Boolean(rzpCheckoutOpen && mobileCheckoutUrl)}
+      visible={Boolean(rzpCheckoutOpen && pendingOrder)}
       animationType="slide"
       onRequestClose={() => {
-        setRzpCheckoutOpen(false);
-        setMobileCheckoutUrl('');
+        if (gatewayWebViewOpen) {
+          setGatewayWebViewOpen(false);
+        } else {
+          setRzpCheckoutOpen(false);
+          setMobileCheckoutUrl('');
+        }
       }}
     >
-      <View style={{ flex: 1, backgroundColor: theme.bg }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: '#0F0F1A' }} edges={['top', 'bottom']}>
+        <StatusBar style="light" backgroundColor="#0F0F1A" />
+        {/* Top Checkout Bar */}
         <View
           style={{
-            minHeight: 58,
+            minHeight: 56,
             paddingHorizontal: 16,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
             borderBottomWidth: 1,
-            borderBottomColor: theme.border,
-            backgroundColor: theme.surface,
+            borderBottomColor: '#2A2C4A',
+            backgroundColor: '#0F0F1A',
           }}
         >
-          <Text style={{ color: theme.text, fontSize: 16, fontWeight: '800' }}>Secure Checkout</Text>
-          <Pressable
-            onPress={() => {
-              setRzpCheckoutOpen(false);
-              setMobileCheckoutUrl('');
-            }}
-            hitSlop={10}
-            style={webCursor}
-          >
-            <Ionicons name="close" size={24} color={theme.textMuted} />
-          </Pressable>
-        </View>
-        <WebView
-          source={{ uri: mobileCheckoutUrl }}
-          javaScriptEnabled
-          domStorageEnabled
-          startInLoadingState
-          onShouldStartLoadWithRequest={({ url }) => {
-            if (!url || url === 'about:blank' || /^https?:\/\//i.test(url)) return true;
-            Linking.openURL(url).catch(() => {});
-            return false;
-          }}
-          renderLoading={() => (
-            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.bg }}>
-              <Text style={{ color: theme.textMuted, fontSize: 14 }}>Loading secure checkout…</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Pressable
+              onPress={() => {
+                if (gatewayWebViewOpen) {
+                  setGatewayWebViewOpen(false);
+                } else {
+                  setRzpCheckoutOpen(false);
+                  setMobileCheckoutUrl('');
+                }
+              }}
+              hitSlop={10}
+              style={[
+                {
+                  width: 36,
+                  height: 36,
+                  borderRadius: 10,
+                  backgroundColor: '#1A1B2E',
+                  borderWidth: 1,
+                  borderColor: '#2A2C4A',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                },
+                webCursor,
+              ]}
+            >
+              <Ionicons name="arrow-back" size={18} color="#F8FAFC" />
+            </Pressable>
+            <View>
+              <Text style={{ color: '#F8FAFC', fontSize: 16, fontWeight: '800' }}>
+                {gatewayWebViewOpen ? 'Razorpay Checkout' : 'Secure Checkout'}
+              </Text>
+              <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '600' }}>
+                {pendingOrder?.orderId ? `Order ${pendingOrder.orderId}` : 'Finley Pro Membership'}
+              </Text>
             </View>
-          )}
-        />
-        <View
-          style={{
-            paddingHorizontal: 16,
-            paddingTop: 10,
-            paddingBottom: Platform.OS === 'android' ? 14 : 24,
-            borderTopWidth: 1,
-            borderTopColor: theme.border,
-            backgroundColor: theme.surface,
-          }}
-        >
-          <AppButton
-            title="Verify Payment Status"
-            loading={busy}
-            disabled={!pendingOrder || busy}
-            onPress={() => handleVerifyPending(false)}
-            theme={theme}
-          />
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 99, backgroundColor: '#1A1B2E', borderWidth: 1, borderColor: '#2A2C4A' }}>
+            <Ionicons name="lock-closed" size={12} color="#34D399" />
+            <Text style={{ color: '#34D399', fontSize: 10, fontWeight: '800' }}>SSL</Text>
+          </View>
         </View>
-      </View>
+
+        {gatewayWebViewOpen && mobileCheckoutUrl ? (
+          <WebView
+            source={{ uri: mobileCheckoutUrl }}
+            javaScriptEnabled
+            domStorageEnabled
+            startInLoadingState
+            style={{ flex: 1, backgroundColor: '#0F0F1A' }}
+            onMessage={(event) => {
+              try {
+                const payload = JSON.parse(event?.nativeEvent?.data || '{}');
+                if (payload?.type === 'RAZORPAY_VERIFIED' && payload?.ok) {
+                  handleVerifyPending(false);
+                } else if (payload?.type === 'RAZORPAY_DISMISSED') {
+                  setGatewayWebViewOpen(false);
+                }
+              } catch {
+                // Ignore non-JSON messages
+              }
+            }}
+            onShouldStartLoadWithRequest={({ url }) => {
+              if (!url || url === 'about:blank' || /^https?:\/\//i.test(url)) return true;
+              Linking.openURL(url).catch(() => {});
+              return false;
+            }}
+            renderLoading={() => (
+              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0F0F1A' }}>
+                <ActivityIndicator size="small" color="#6366F1" />
+                <Text style={{ color: '#94A3B8', fontSize: 13, marginTop: 10 }}>Opening Razorpay secure gateway…</Text>
+              </View>
+            )}
+          />
+        ) : (
+          (() => {
+            const selectedPlan = plans.find((p) => p.code === pendingOrder?.planCode) || {};
+            const formattedTotal = formatCheckoutAmount(pendingOrder?.amount || 0, pendingOrder?.currency || 'INR');
+            const planBadge = String(pendingOrder?.planName || pendingOrder?.planCode || 'FINLEY PRO').toUpperCase();
+            const keyBenefits = (selectedPlan.features || [
+              'Unlimited SMS & manual expense auto-tracking',
+              'Deep Analytics Studio, Payday Spike & XIRR simulator',
+              'Automated recurring bills, SIP alerts & priority backup',
+            ]).slice(0, 3);
+            const cleanDigits = String(billingPhone || '').replace(/[^0-9]/g, '');
+
+            return (
+              <>
+                <ScrollView
+                  style={{ flex: 1, backgroundColor: '#0F0F1A' }}
+                  contentContainerStyle={{ padding: 16, paddingBottom: 28, gap: 14 }}
+                  showsVerticalScrollIndicator={false}
+                >
+                  {/* 1. Account & Billing Details Card */}
+                  <View style={styles.darkCard}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Ionicons name="person-circle-outline" size={18} color="#818CF8" />
+                        <Text style={{ color: '#F8FAFC', fontSize: 14, fontWeight: '800' }}>
+                          Account &amp; Billing Details
+                        </Text>
+                      </View>
+                      <Pressable
+                        onPress={() => setEditingBilling((v) => !v)}
+                        hitSlop={8}
+                        style={webCursor}
+                      >
+                        <Text style={{ color: '#818CF8', fontSize: 12, fontWeight: '700' }}>
+                          {editingBilling ? 'Done' : 'Edit'}
+                        </Text>
+                      </Pressable>
+                    </View>
+
+                    {editingBilling ? (
+                      <View style={{ gap: 10 }}>
+                        <View>
+                          <Text style={styles.darkLabel}>FULL NAME</Text>
+                          <TextInput
+                            value={billingName}
+                            onChangeText={setBillingName}
+                            placeholder="Your full name"
+                            placeholderTextColor="#64748B"
+                            style={styles.darkInput}
+                          />
+                        </View>
+                        <View>
+                          <Text style={styles.darkLabel}>EMAIL ADDRESS</Text>
+                          <TextInput
+                            value={billingEmail}
+                            onChangeText={setBillingEmail}
+                            placeholder="name@example.com"
+                            placeholderTextColor="#64748B"
+                            keyboardType="email-address"
+                            autoCapitalize="none"
+                            style={styles.darkInput}
+                          />
+                        </View>
+                        <View>
+                          <Text style={styles.darkLabel}>PHONE NUMBER (FOR UPI / GATEWAY PREFILL)</Text>
+                          <TextInput
+                            value={billingPhone}
+                            onChangeText={setBillingPhone}
+                            placeholder="10-digit mobile number"
+                            placeholderTextColor="#64748B"
+                            keyboardType="phone-pad"
+                            style={styles.darkInput}
+                          />
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={{ gap: 8 }}>
+                        <View style={styles.darkDetailRow}>
+                          <Text style={styles.darkDetailKey}>Name</Text>
+                          <Text style={styles.darkDetailVal} numberOfLines={1}>
+                            {billingName?.trim() || `${ENV_CONFIG.appName} Member`}
+                          </Text>
+                        </View>
+                        <View style={styles.darkDetailRow}>
+                          <Text style={styles.darkDetailKey}>Email</Text>
+                          <Text style={styles.darkDetailVal} numberOfLines={1}>
+                            {billingEmail?.trim() || 'Tap Edit to add email'}
+                          </Text>
+                        </View>
+                        <View style={styles.darkDetailRow}>
+                          <Text style={styles.darkDetailKey}>Phone</Text>
+                          <Text
+                            style={[
+                              styles.darkDetailVal,
+                              cleanDigits.length < 10 && { color: '#FBBF24' },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {cleanDigits.length >= 10 ? billingPhone.trim() : 'Tap Edit to add phone'}
+                          </Text>
+                        </View>
+                      </View>
+                    )}
+                  </View>
+
+                  {/* 2. Plan & Order Summary Card */}
+                  <View style={styles.darkCard}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                      <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, backgroundColor: '#312E81' }}>
+                        <Text style={{ color: '#C7D2FE', fontSize: 10, fontWeight: '800', letterSpacing: 0.7 }}>
+                          {planBadge}
+                        </Text>
+                      </View>
+                      {pendingOrder?.reusedOrder ? (
+                        <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, backgroundColor: '#1E293B' }}>
+                          <Text style={{ color: '#94A3B8', fontSize: 10, fontWeight: '700' }}>RESUMED ORDER</Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    <View style={{ gap: 7, marginBottom: 14 }}>
+                      {keyBenefits.map((feat) => (
+                        <View key={feat} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Ionicons name="checkmark-circle" size={16} color="#34D399" />
+                          <Text style={{ color: '#E2E8F0', fontSize: 12.5, flex: 1, lineHeight: 18 }}>{feat}</Text>
+                        </View>
+                      ))}
+                    </View>
+
+                    <View style={{ borderTopWidth: 1, borderTopColor: '#2A2C4A', paddingTop: 12, gap: 8 }}>
+                      <View style={styles.darkDetailRow}>
+                        <Text style={styles.darkDetailKey}>Base Plan Price</Text>
+                        <Text style={styles.darkDetailVal}>{formattedTotal}</Text>
+                      </View>
+                      <View style={styles.darkDetailRow}>
+                        <Text style={styles.darkDetailKey}>Taxes / GST</Text>
+                        <Text style={{ color: '#94A3B8', fontSize: 13, fontWeight: '600' }}>Included</Text>
+                      </View>
+                      <View style={{ borderTopWidth: 1, borderTopColor: '#2A2C4A', paddingTop: 10, marginTop: 2, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={{ color: '#F8FAFC', fontSize: 15, fontWeight: '800' }}>Total Payable</Text>
+                        <Text style={{ color: '#34D399', fontSize: 20, fontWeight: '900', fontVariant: ['tabular-nums'] }}>
+                          {formattedTotal}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <Text style={{ color: '#94A3B8', fontSize: 11.5, marginTop: 10 }}>
+                      {formatNextRenewalDate(selectedPlan, pendingOrder)}
+                    </Text>
+                  </View>
+
+                  {/* 3. Supported Payment Methods & Trust Strip */}
+                  <View style={styles.darkCard}>
+                    <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '800', letterSpacing: 0.6, marginBottom: 10 }}>
+                      ACCEPTED PAYMENT METHODS
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                      {[
+                        { icon: 'qr-code-outline', label: 'UPI' },
+                        { icon: 'card-outline', label: 'Cards' },
+                        { icon: 'business-outline', label: 'Net Banking' },
+                        { icon: 'wallet-outline', label: 'Wallets' },
+                      ].map((m) => (
+                        <View
+                          key={m.label}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 5,
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: 10,
+                            backgroundColor: '#0F0F1A',
+                            borderWidth: 1,
+                            borderColor: '#2A2C4A',
+                          }}
+                        >
+                          <Ionicons name={m.icon} size={14} color="#818CF8" />
+                          <Text style={{ color: '#E2E8F0', fontSize: 12, fontWeight: '700' }}>{m.label}</Text>
+                        </View>
+                      ))}
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Ionicons name="shield-checkmark-outline" size={15} color="#34D399" />
+                      <Text style={{ color: '#94A3B8', fontSize: 11.5, fontWeight: '600' }}>
+                        256-bit SSL Encrypted • Powered by Razorpay
+                      </Text>
+                    </View>
+                  </View>
+                </ScrollView>
+
+                {/* Fixed Bottom Action Area */}
+                <View
+                  style={{
+                    paddingHorizontal: 16,
+                    paddingTop: 12,
+                    paddingBottom: Platform.OS === 'ios' ? 8 : 14,
+                    borderTopWidth: 1,
+                    borderTopColor: '#2A2C4A',
+                    backgroundColor: '#0F0F1A',
+                    gap: 10,
+                  }}
+                >
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => launchGatewayPayment(pendingOrder)}
+                    style={({ pressed }) => [
+                      {
+                        backgroundColor: busy ? '#3730A3' : pressed ? '#4338CA' : '#4F46E5',
+                        borderRadius: 14,
+                        paddingVertical: 15,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexDirection: 'row',
+                        gap: 8,
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    {busy ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Ionicons name="lock-closed" size={16} color="#FFFFFF" />
+                    )}
+                    <Text style={{ color: '#FFFFFF', fontSize: 15.5, fontWeight: '800' }}>
+                      {pendingOrder?.mode === 'demo'
+                        ? `Approve Sandbox (${formattedTotal})`
+                        : `Pay ${formattedTotal} Now`}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    disabled={!pendingOrder || busy}
+                    onPress={() => handleVerifyPending(false)}
+                    style={({ pressed }) => [
+                      {
+                        borderRadius: 12,
+                        paddingVertical: 11,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderWidth: 1,
+                        borderColor: '#2A2C4A',
+                        backgroundColor: pressed ? '#1A1B2E' : 'transparent',
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    <Text style={{ color: '#CBD5E1', fontSize: 13.5, fontWeight: '700' }}>
+                      Verify Payment Status
+                    </Text>
+                  </Pressable>
+                  <Text style={{ color: '#64748B', fontSize: 11, textAlign: 'center' }}>
+                    Already completed payment? Tap to refresh your Pro status.
+                  </Text>
+                </View>
+              </>
+            );
+          })()
+        )}
+      </SafeAreaView>
     </Modal>
     </>
   );
@@ -1041,4 +1408,31 @@ const styles = StyleSheet.create({
   actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   twoColGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   plansGridWide: { flexDirection: 'row', gap: 12, alignItems: 'stretch' },
+  darkCard: {
+    backgroundColor: '#1A1B2E',
+    borderWidth: 1,
+    borderColor: '#2A2C4A',
+    borderRadius: 16,
+    padding: 16,
+  },
+  darkDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+  },
+  darkDetailKey: { color: '#94A3B8', fontSize: 13, fontWeight: '600' },
+  darkDetailVal: { color: '#F8FAFC', fontSize: 13, fontWeight: '700', flexShrink: 1, textAlign: 'right' },
+  darkLabel: { color: '#94A3B8', fontSize: 10, fontWeight: '800', letterSpacing: 0.6, marginBottom: 5 },
+  darkInput: {
+    backgroundColor: '#0F0F1A',
+    borderWidth: 1,
+    borderColor: '#2A2C4A',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: '#F8FAFC',
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
 });

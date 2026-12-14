@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { BottomSheet } from '../components/BottomSheet';
 import { CategoryBadge } from '../components/CategoryBadge';
-import { generateUuid, getCurrencySymbol, todayIsoDate } from '../utils/format';
+import { buildOccurredAtIso, generateUuid, getClientTimeZone, getCurrencySymbol, todayIsoDate } from '../utils/format';
 import { ENV_CONFIG } from '../config/env';
 import { parseQuickEntry } from '../utils/nlParser';
 import { formatTime12h, parseBankSmsClient } from '../utils/smsParser';
@@ -26,6 +27,7 @@ export function AddScreen({
   paymentMethods = [],
   settings,
   onSubmit,
+  onSaveSettings,
   onSaveCategory,
   onSavePaymentMethod,
   onReadClipboard,
@@ -42,6 +44,9 @@ export function AddScreen({
   const [date, setDate] = useState(todayIsoDate());
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [smsOpen, setSmsOpen] = useState(false);
+  const [incomeOpen, setIncomeOpen] = useState(false);
+  const [incomeMode, setIncomeMode] = useState('add'); // 'add' | 'set'
+  const [incomeInput, setIncomeInput] = useState('');
   const [smsText, setSmsText] = useState('');
   const [quickText, setQuickText] = useState('');
   const [saving, setSaving] = useState(false);
@@ -58,6 +63,9 @@ export function AddScreen({
   const { isDesktop, isWide, padX, gridGap } = useResponsive();
 
   const currencySymbol = getCurrencySymbol(settings?.Currency);
+  const currentSalary = Number(settings?.MonthlySalary || 0);
+  const activeEntryRecordType = selectedCatObj?.type === 'Investment' ? 'Investment' : 'Expense';
+  const isInvestmentEntry = activeEntryRecordType === 'Investment';
 
   const visibleCategories = useMemo(
     () => (entryType === 'All' ? categories : categories.filter((c) => c.type === entryType)),
@@ -144,6 +152,8 @@ export function AddScreen({
         id: generateUuid(),
         date,
         txTime: formatTime12h(),
+        occurredAt: buildOccurredAtIso(date),
+        txTimezone: getClientTimeZone(),
         category,
         subCategory,
         merchant: merchant.trim(),
@@ -238,6 +248,27 @@ export function AddScreen({
     return blocks.map((raw) => ({ raw, ...parseBankSmsClient(raw, categories) }));
   }, [smsText, categories]);
 
+  async function handleSaveIncome() {
+    const val = Number(incomeInput);
+    if (!Number.isFinite(val) || val <= 0) {
+      showNotice('error', 'Enter an income amount above 0.');
+      return;
+    }
+    if (!onSaveSettings) return;
+    setSaving(true);
+    try {
+      const nextSalary = incomeMode === 'add' ? currentSalary + val : val;
+      await onSaveSettings({ MonthlySalary: nextSalary, QuickSetupDone: true });
+      setIncomeInput('');
+      setIncomeOpen(false);
+      showNotice('success', `Monthly income updated to ${currencySymbol}${nextSalary.toLocaleString('en-IN')}!`);
+    } catch (err) {
+      showNotice('error', err?.message || 'Could not update income');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleSaveParsedSms() {
     const valid = parsedSmsList.filter((item) => !item.ignored);
     if (!valid.length) return;
@@ -280,12 +311,21 @@ export function AddScreen({
         keyboardShouldPersistTaps="handled"
       >
         {/* Top Filter & Smart Actions */}
-        <View style={[styles.topRow, { marginBottom: gridGap }]}>
+        <View
+          style={[
+            styles.topRow,
+            {
+              flexDirection: isWide ? 'row' : 'column',
+              alignItems: isWide ? 'center' : 'stretch',
+              marginBottom: gridGap,
+            },
+          ]}
+        >
           <SegmentedControl
             options={[
               { key: 'All', label: 'All' },
-              { key: 'Expense', label: 'Expense' },
-              { key: 'Investment', label: 'Investment' },
+              { key: 'Expense', label: 'Debit' },
+              { key: 'Investment', label: 'Invest' },
             ]}
             value={entryType}
             onChange={(val) => {
@@ -293,10 +333,10 @@ export function AddScreen({
               setEntryType(val);
             }}
             theme={theme}
-            style={{ width: isWide ? 290 : 210 }}
+            style={{ width: isWide ? 280 : '100%' }}
           />
 
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
             <AppButton
               title="Auto SMS"
               icon="chatbubble-ellipses-outline"
@@ -305,6 +345,20 @@ export function AddScreen({
               onPress={() => setSmsOpen(true)}
               theme={theme}
             />
+            {onSaveSettings ? (
+              <AppButton
+                title="Income +"
+                icon="cash-outline"
+                variant="secondary"
+                size="sm"
+                onPress={() => {
+                  setIncomeMode('add');
+                  setIncomeInput('');
+                  setIncomeOpen(true);
+                }}
+                theme={theme}
+              />
+            ) : null}
             {!isWide ? (
               <AppButton
                 title="Note / Split"
@@ -333,13 +387,19 @@ export function AddScreen({
           {/* LEFT COLUMN: Amount Display + Categories + Subcategories + Payment & Mood */}
           <View style={isWide ? { flex: 1.15, gap: gridGap } : { gap: 10 }}>
             <Card theme={theme} padding={isWide ? 22 : 16}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
                 <Badge
-                  label={`${category}${subCategory ? ` › ${subCategory}` : ''}`}
-                  tone="primary"
+                  label={isInvestmentEntry ? 'INVESTMENT • SIP / ASSET (+)' : 'DEBIT • EXPENSE OUTFLOW (-)'}
+                  tone={isInvestmentEntry ? 'success' : 'danger'}
+                  icon={isInvestmentEntry ? 'trending-up-outline' : 'arrow-up-circle-outline'}
                   theme={theme}
                 />
-                <View style={{ flexDirection: 'row', gap: 6 }}>
+                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                  <Badge
+                    label={`${category}${subCategory ? ` › ${subCategory}` : ''}`}
+                    tone="primary"
+                    theme={theme}
+                  />
                   <Badge label={paymentMode} tone="indigo" theme={theme} />
                   {moodTag !== 'None' ? (
                     <Badge
@@ -352,7 +412,9 @@ export function AddScreen({
               </View>
 
               <View style={styles.amountHero}>
-                <Text style={[styles.currency, { color: theme.emerald }]}>{currencySymbol}</Text>
+                <Text style={[styles.currency, { color: isInvestmentEntry ? theme.emerald : theme.rose }]}>
+                  {isInvestmentEntry ? `+${currencySymbol}` : `-${currencySymbol}`}
+                </Text>
                 {Platform.OS === 'web' ? (
                   <TextInput
                     value={amountStr}
@@ -398,68 +460,44 @@ export function AddScreen({
                 </Pressable>
               </View>
 
-              {isWide ? (
-                <View style={styles.wrapChips}>
-                  {visibleCategories.map((c) => {
-                    const active = c.category === category;
-                    return (
-                      <Pressable
-                        key={c.id}
-                        onPress={() => {
-                          Haptics.selectionAsync().catch(() => {});
-                          setCategory(c.category);
-                          setSubCategory('');
-                        }}
-                        style={({ hovered }) => [
-                          styles.catPill,
-                          {
-                            backgroundColor: active
-                              ? theme.primary
-                              : hovered
-                                ? theme.surfaceHover
-                                : theme.surfaceAlt,
-                            borderColor: active ? theme.primary : theme.border,
-                          },
-                          webCursor,
-                        ]}
-                      >
-                        <CategoryBadge name={c.category} icon={c.icon} size={22} iconSize={11} />
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.text }}>
-                          {c.category}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
-                  {visibleCategories.map((c) => {
-                    const active = c.category === category;
-                    return (
-                      <Pressable
-                        key={c.id}
-                        onPress={() => {
-                          Haptics.selectionAsync().catch(() => {});
-                          setCategory(c.category);
-                          setSubCategory('');
-                        }}
-                        style={[
-                          styles.catPill,
-                          {
-                            backgroundColor: active ? theme.primary : theme.surfaceAlt,
-                            borderColor: active ? theme.primary : theme.border,
-                          },
-                        ]}
-                      >
-                        <CategoryBadge name={c.category} icon={c.icon} size={22} iconSize={11} />
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.text }}>
-                          {c.category}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              )}
+              <View style={styles.wrapChips}>
+                {visibleCategories.map((c) => {
+                  const active = c.category === category;
+                  return (
+                    <Pressable
+                      key={c.id}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setCategory(c.category);
+                        setSubCategory('');
+                      }}
+                      style={({ hovered }) => [
+                        styles.catPill,
+                        {
+                          backgroundColor: active
+                            ? theme.primary
+                            : hovered
+                              ? theme.surfaceHover
+                              : theme.surfaceAlt,
+                          borderColor: active ? theme.primary : theme.border,
+                        },
+                        webCursor,
+                      ]}
+                    >
+                      <CategoryBadge
+                        name={c.category}
+                        icon={c.icon}
+                        size={22}
+                        iconSize={11}
+                        inverted={active}
+                      />
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#FFFFFF' : theme.text }}>
+                        {c.category}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
               {/* Sub-categories */}
               <View style={[styles.cardTitleRow, { marginTop: 14 }]}>
@@ -645,9 +683,15 @@ export function AddScreen({
               </View>
 
               <AppButton
-                title={saving ? 'Saving...' : 'Save Transaction'}
+                title={
+                  saving
+                    ? 'Saving...'
+                    : isInvestmentEntry
+                      ? 'Save Investment (+)'
+                      : 'Save Debit / Expense (-)'
+                }
                 icon="checkmark-circle"
-                variant="emerald"
+                variant={isInvestmentEntry ? 'emerald' : 'primary'}
                 size="lg"
                 loading={saving}
                 onPress={handleSave}
@@ -659,213 +703,277 @@ export function AddScreen({
         </View>
       </ScrollView>
 
-      {/* Optional Details / Smart Parse Modal (mobile convenience) */}
-      <Modal visible={detailsOpen} transparent animationType="fade" onRequestClose={() => setDetailsOpen(false)}>
-        <View style={[styles.modalOverlay, { backgroundColor: theme.overlay, justifyContent: isWide ? 'center' : 'flex-end', padding: isWide ? 24 : 0 }]}>
-          <View style={[styles.modalCard, modalBoxStyle, theme.shadowStrong]}>
-            <Text style={[styles.modalTitle, { color: theme.text }]}>Smart Parse, Split &amp; Note</Text>
-            <InputField
-              label="Quick Type (auto-fills amount & category)"
-              placeholder='e.g. "240 coffee upi"'
-              value={quickText}
-              onChangeText={applyQuickText}
+      {/* Monthly Income BottomSheet */}
+      <BottomSheet
+        isOpen={incomeOpen}
+        onClose={() => setIncomeOpen(false)}
+        title="Record Monthly Income"
+        subtitle={`Current monthly income: ${currencySymbol}${currentSalary.toLocaleString('en-IN')}`}
+        theme={theme}
+        maxWidth={480}
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <AppButton title="Cancel" variant="secondary" onPress={() => setIncomeOpen(false)} theme={theme} style={{ flex: 1 }} />
+            <AppButton
+              title={incomeMode === 'add' ? 'Add to Income' : 'Set Monthly Income'}
+              variant="emerald"
+              loading={saving}
+              onPress={handleSaveIncome}
               theme={theme}
-              style={{ marginBottom: 10 }}
+              style={{ flex: 1.6 }}
             />
-            <InputField
-              label="My Share Only (for split bills)"
-              keyboardType="numeric"
-              placeholder="Leave blank if full amount is yours"
-              value={myShare}
-              onChangeText={setMyShare}
-              theme={theme}
-              style={{ marginBottom: 10 }}
-            />
-            <InputField
-              label="Date (yyyy-mm-dd)"
-              value={date}
-              onChangeText={setDate}
-              theme={theme}
-              style={{ marginBottom: 10 }}
-            />
-            <InputField
-              label="Description"
-              placeholder="Optional note"
-              value={description}
-              onChangeText={setDescription}
-              theme={theme}
-              style={{ marginBottom: 14 }}
-            />
-            <AppButton title="Done" variant="emerald" size="lg" onPress={() => setDetailsOpen(false)} theme={theme} />
           </View>
+        }
+      >
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+          {[
+            { key: 'add', label: 'Add Bonus / Extra Credit' },
+            { key: 'set', label: 'Replace Monthly Total' },
+          ].map((m) => {
+            const active = incomeMode === m.key;
+            return (
+              <Pressable
+                key={m.key}
+                onPress={() => setIncomeMode(m.key)}
+                style={[
+                  styles.miniChip,
+                  {
+                    flex: 1,
+                    alignItems: 'center',
+                    backgroundColor: active ? theme.emerald : theme.surfaceAlt,
+                    borderColor: active ? theme.emerald : theme.border,
+                  },
+                  webCursor,
+                ]}
+              >
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? '#FFFFFF' : theme.textMuted }}>
+                  {m.label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
-      </Modal>
+        <InputField
+          label={incomeMode === 'add' ? `Amount to Add (${currencySymbol})` : `New Monthly Income (${currencySymbol})`}
+          keyboardType="numeric"
+          placeholder="e.g. 5000"
+          value={incomeInput}
+          onChangeText={setIncomeInput}
+          theme={theme}
+        />
+      </BottomSheet>
 
-      {/* Auto SMS Reader Modal */}
-      <Modal visible={smsOpen} transparent animationType="fade" onRequestClose={() => setSmsOpen(false)}>
-        <View style={[styles.modalOverlay, { backgroundColor: theme.overlay, justifyContent: isWide ? 'center' : 'flex-end', padding: isWide ? 24 : 0 }]}>
-          <View style={[styles.modalCard, modalBoxStyle, { maxHeight: '88%' }, theme.shadowStrong]}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <Text style={[styles.modalTitle, { color: theme.text, marginBottom: 0 }]}>Auto-Read Bank / UPI SMS</Text>
-              {onReadClipboard ? (
-                <AppButton
-                  title="Paste Clipboard"
-                  variant="soft"
-                  size="sm"
-                  onPress={async () => {
-                    const clip = await onReadClipboard();
-                    if (clip) setSmsText((prev) => (prev ? `${prev}\n\n${clip}` : clip));
-                  }}
-                  theme={theme}
-                />
-              ) : null}
-            </View>
-            <Text style={{ fontSize: 12, color: theme.textMuted, marginBottom: 10 }}>
-              Paste one or more bank SMS alerts (separate multiple with a blank line). OTPs &amp; credits are skipped automatically.
-            </Text>
-            <InputField
-              multiline
-              placeholder="Paste bank or UPI debit SMS here..."
-              value={smsText}
-              onChangeText={setSmsText}
+      {/* Optional Details / Smart Parse BottomSheet */}
+      <BottomSheet
+        isOpen={detailsOpen}
+        onClose={() => setDetailsOpen(false)}
+        title="Smart Parse, Split & Note"
+        theme={theme}
+        maxWidth={520}
+        footer={
+          <AppButton title="Done" variant="emerald" size="lg" onPress={() => setDetailsOpen(false)} theme={theme} />
+        }
+      >
+        <InputField
+          label="Quick Type (auto-fills amount & category)"
+          placeholder='e.g. "240 coffee upi"'
+          value={quickText}
+          onChangeText={applyQuickText}
+          theme={theme}
+          style={{ marginBottom: 10 }}
+        />
+        <InputField
+          label="My Share Only (for split bills)"
+          keyboardType="numeric"
+          placeholder="Leave blank if full amount is yours"
+          value={myShare}
+          onChangeText={setMyShare}
+          theme={theme}
+          style={{ marginBottom: 10 }}
+        />
+        <InputField
+          label="Date (yyyy-mm-dd)"
+          value={date}
+          onChangeText={setDate}
+          theme={theme}
+          style={{ marginBottom: 10 }}
+        />
+        <InputField
+          label="Description"
+          placeholder="Optional note"
+          value={description}
+          onChangeText={setDescription}
+          theme={theme}
+        />
+      </BottomSheet>
+
+      {/* Auto SMS Reader BottomSheet */}
+      <BottomSheet
+        isOpen={smsOpen}
+        onClose={() => setSmsOpen(false)}
+        title="Auto-Read Bank / UPI SMS"
+        subtitle="Paste one or more bank SMS alerts (separate multiple with a blank line). OTPs & credits are skipped automatically."
+        headerRight={
+          onReadClipboard ? (
+            <AppButton
+              title="Paste Clipboard"
+              variant="soft"
+              size="sm"
+              onPress={async () => {
+                const clip = await onReadClipboard();
+                if (clip) setSmsText((prev) => (prev ? `${prev}\n\n${clip}` : clip));
+              }}
               theme={theme}
             />
-            <ScrollView style={{ maxHeight: 190, marginTop: 10 }}>
-              {parsedSmsList.map((item, idx) => (
-                <View
-                  key={idx}
-                  style={{
-                    padding: 10,
-                    borderRadius: 10,
-                    borderWidth: 1,
-                    borderColor: theme.border,
-                    backgroundColor: item.ignored ? theme.surfaceAlt : theme.emeraldSoft,
-                    marginBottom: 6,
-                  }}
-                >
-                  {item.ignored ? (
-                    <Text style={{ fontSize: 12, color: theme.textMuted, fontWeight: '600' }}>
-                      Skipped: {item.reason}
-                    </Text>
-                  ) : (
-                    <Text style={{ fontSize: 12, color: theme.text, fontWeight: '700', lineHeight: 17 }}>
-                      ✓ {currencySymbol}
-                      {item.transaction.amount} • Where: {item.transaction.merchant}
-                      {'\n'}Why: {item.transaction.category}
-                      {item.transaction.subCategory ? ` › ${item.transaction.subCategory}` : ''} •{' '}
-                      {item.transaction.txTime || item.transaction.date} ({item.transaction.paymentMode})
-                    </Text>
-                  )}
-                </View>
-              ))}
-            </ScrollView>
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
-              <AppButton title="Close" variant="secondary" onPress={() => setSmsOpen(false)} theme={theme} style={{ flex: 1 }} />
-              <AppButton
-                title={saving ? 'Logging...' : `Auto-Log (${parsedSmsList.filter((x) => !x.ignored).length})`}
-                loading={saving}
-                onPress={handleSaveParsedSms}
-                theme={theme}
-                style={{ flex: 2 }}
-              />
-            </View>
+          ) : null
+        }
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <AppButton title="Close" variant="secondary" onPress={() => setSmsOpen(false)} theme={theme} style={{ flex: 1 }} />
+            <AppButton
+              title={saving ? 'Logging...' : `Auto-Log (${parsedSmsList.filter((x) => !x.ignored).length})`}
+              loading={saving}
+              onPress={handleSaveParsedSms}
+              theme={theme}
+              style={{ flex: 2 }}
+            />
           </View>
+        }
+        theme={theme}
+        maxWidth={540}
+      >
+        <InputField
+          multiline
+          placeholder="Paste bank or UPI debit SMS here..."
+          value={smsText}
+          onChangeText={setSmsText}
+          theme={theme}
+        />
+        <View style={{ marginTop: 10 }}>
+          {parsedSmsList.map((item, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 10,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: theme.border,
+                backgroundColor: item.ignored ? theme.surfaceAlt : theme.emeraldSoft,
+                marginBottom: 6,
+              }}
+            >
+              {item.ignored ? (
+                <Text style={{ fontSize: 12, color: theme.textMuted, fontWeight: '600' }}>
+                  Skipped: {item.reason}
+                </Text>
+              ) : (
+                <Text style={{ fontSize: 12, color: theme.text, fontWeight: '700', lineHeight: 17 }}>
+                  ✓ {currencySymbol}
+                  {item.transaction.amount} • Where: {item.transaction.merchant}
+                  {'\n'}Why: {item.transaction.category}
+                  {item.transaction.subCategory ? ` › ${item.transaction.subCategory}` : ''} •{' '}
+                  {item.transaction.txTime || item.transaction.date} ({item.transaction.paymentMode})
+                </Text>
+              )}
+            </View>
+          ))}
         </View>
-      </Modal>
+      </BottomSheet>
 
-      {/* Custom Category / Sub-Category / Payment Type Modal */}
-      <Modal visible={Boolean(customModal)} transparent animationType="fade" onRequestClose={() => setCustomModal('')}>
-        <View style={[styles.modalOverlay, { backgroundColor: theme.overlay, justifyContent: isWide ? 'center' : 'flex-end', padding: isWide ? 24 : 0 }]}>
-          <View style={[styles.modalCard, modalBoxStyle, theme.shadowStrong]}>
-            <Text style={[styles.modalTitle, { color: theme.text }]}>
-              {customModal === 'category'
-                ? 'New Custom Category'
-                : customModal === 'subcategory'
-                  ? `Add Sub-Category (${category})`
-                  : 'New Payment Type'}
-            </Text>
-
-            {customModal === 'category' ? (
-              <View style={{ gap: 12 }}>
-                <InputField
-                  label="Category Name"
-                  placeholder="e.g. Pets, Education, Freelance"
-                  value={newCatName}
-                  onChangeText={setNewCatName}
-                  theme={theme}
-                />
-                <View>
-                  <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Type</Text>
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    {['Expense', 'Investment'].map((tp) => {
-                      const active = newCatType === tp;
-                      return (
-                        <Pressable
-                          key={tp}
-                          onPress={() => setNewCatType(tp)}
-                          style={[
-                            styles.miniChip,
-                            {
-                              backgroundColor: active ? theme.primary : theme.surfaceAlt,
-                              borderColor: active ? theme.primary : theme.border,
-                            },
-                            webCursor,
-                          ]}
-                        >
-                          <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.textMuted }}>
-                            {tp}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-                <InputField
-                  label="Sub-categories (optional, comma separated)"
-                  placeholder="e.g. Vet, Grooming, Food"
-                  value={newCatSubs}
-                  onChangeText={setNewCatSubs}
-                  theme={theme}
-                />
+      {/* Custom Category / Sub-Category / Payment Type BottomSheet */}
+      <BottomSheet
+        isOpen={Boolean(customModal)}
+        onClose={() => setCustomModal('')}
+        title={
+          customModal === 'category'
+            ? 'New Custom Category'
+            : customModal === 'subcategory'
+              ? `Add Sub-Category (${category})`
+              : 'New Payment Type'
+        }
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <AppButton title="Cancel" variant="secondary" onPress={() => setCustomModal('')} theme={theme} style={{ flex: 1 }} />
+            <AppButton
+              title="Save to Account"
+              variant="emerald"
+              loading={saving}
+              onPress={
+                customModal === 'category'
+                  ? handleCreateCategory
+                  : customModal === 'subcategory'
+                    ? handleCreateSubCategory
+                    : handleCreatePaymentMethod
+              }
+              theme={theme}
+              style={{ flex: 1.8 }}
+            />
+          </View>
+        }
+        theme={theme}
+        maxWidth={500}
+      >
+        {customModal === 'category' ? (
+          <View style={{ gap: 12 }}>
+            <InputField
+              label="Category Name"
+              placeholder="e.g. Pets, Education, Freelance"
+              value={newCatName}
+              onChangeText={setNewCatName}
+              theme={theme}
+            />
+            <View>
+              <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Type</Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {['Expense', 'Investment'].map((tp) => {
+                  const active = newCatType === tp;
+                  return (
+                    <Pressable
+                      key={tp}
+                      onPress={() => setNewCatType(tp)}
+                      style={[
+                        styles.miniChip,
+                        {
+                          backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                          borderColor: active ? theme.primary : theme.border,
+                        },
+                        webCursor,
+                      ]}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.textMuted }}>
+                        {tp}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
-            ) : customModal === 'subcategory' ? (
-              <InputField
-                label="Sub-category Name"
-                placeholder="e.g. Tea, Fine Dining, Parking"
-                value={newSubName}
-                onChangeText={setNewSubName}
-                theme={theme}
-              />
-            ) : (
-              <InputField
-                label="Payment Type Name"
-                placeholder="e.g. HDFC Credit Card, GPay, Sodexo"
-                value={newPmName}
-                onChangeText={setNewPmName}
-                theme={theme}
-              />
-            )}
-
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
-              <AppButton title="Cancel" variant="secondary" onPress={() => setCustomModal('')} theme={theme} style={{ flex: 1 }} />
-              <AppButton
-                title="Save to Account"
-                variant="emerald"
-                loading={saving}
-                onPress={
-                  customModal === 'category'
-                    ? handleCreateCategory
-                    : customModal === 'subcategory'
-                      ? handleCreateSubCategory
-                      : handleCreatePaymentMethod
-                }
-                theme={theme}
-                style={{ flex: 1.8 }}
-              />
             </View>
+            <InputField
+              label="Sub-categories (optional, comma separated)"
+              placeholder="e.g. Vet, Grooming, Food"
+              value={newCatSubs}
+              onChangeText={setNewCatSubs}
+              theme={theme}
+            />
           </View>
-        </View>
-      </Modal>
+        ) : customModal === 'subcategory' ? (
+          <InputField
+            label="Sub-category Name"
+            placeholder="e.g. Tea, Fine Dining, Parking"
+            value={newSubName}
+            onChangeText={setNewSubName}
+            theme={theme}
+          />
+        ) : (
+          <InputField
+            label="Payment Type Name"
+            placeholder="e.g. HDFC Credit Card, GPay, Sodexo"
+            value={newPmName}
+            onChangeText={setNewPmName}
+            theme={theme}
+          />
+        )}
+      </BottomSheet>
     </View>
   );
 }

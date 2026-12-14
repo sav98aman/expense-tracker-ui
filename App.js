@@ -5,7 +5,6 @@ import {
   AppState,
   BackHandler,
   Linking,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -54,7 +53,8 @@ import { ExpensesScreen } from './src/screens/ExpensesScreen';
 import { InsightsScreen } from './src/screens/InsightsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { AdminScreen } from './src/screens/AdminScreen';
-import { UserGuideModal } from './src/components/UserGuideModal';
+import { BottomSheet } from './src/components/BottomSheet';
+import { GUIDE_STEPS, UserGuideModal } from './src/components/UserGuideModal';
 import { SubscriptionsHubModal } from './src/components/SubscriptionsHubModal';
 import { CategoriesAndChannelsModal } from './src/components/CategoriesAndChannelsModal';
 import { OnboardingModal } from './src/components/OnboardingModal';
@@ -71,11 +71,36 @@ const BASE_TABS = [
   { key: 'settings', label: 'Settings', icon: 'settings-outline', activeIcon: 'settings' },
 ];
 
+const WEB_PATH_TO_TAB = {
+  '/': 'home',
+  '/history': 'expenses',
+  '/expenses': 'expenses',
+  '/insights': 'insights',
+  '/settings': 'settings',
+  '/add': 'add',
+  '/admin': 'admin',
+};
+
+const TAB_TO_WEB_PATH = {
+  home: '/',
+  expenses: '/history',
+  insights: '/insights',
+  settings: '/settings',
+  add: '/add',
+  admin: '/admin',
+};
+
+function getWebTabFromLocation() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
+  const raw = (window.location?.pathname || '/').replace(/\/+$/, '') || '/';
+  return WEB_PATH_TO_TAB[raw.toLowerCase()] || 'home';
+}
+
 export default function App() {
   const [user, setUser] = useState(isFirebaseConfigured ? undefined : null);
   const [sessionUser, setSessionUser] = useState(() => getSessionUser());
   const [sessionLoaded, setSessionLoaded] = useState(Platform.OS === 'web');
-  const [tab, setTab] = useState('home');
+  const [tab, setTab] = useState(() => (Platform.OS === 'web' ? getWebTabFromLocation() : 'home'));
   const tabHistoryRef = useRef([]);
   const [monthKey, setMonthKey] = useState(() => todayIsoDate().slice(0, 7));
   const [data, setData] = useState(null);
@@ -90,6 +115,7 @@ export default function App() {
   const [smsStatusMsg, setSmsStatusMsg] = useState('');
   const [smsToast, setSmsToast] = useState('');
   const [guideOpen, setGuideOpen] = useState(false);
+  const [tourStepIndex, setTourStepIndex] = useState(null);
   const [subsModalTab, setSubsModalTab] = useState(null);
   const [categoriesModalOpen, setCategoriesModalOpen] = useState(false);
   const [upgradeGateNotice, setUpgradeGateNotice] = useState(null);
@@ -97,7 +123,9 @@ export default function App() {
   const [onboardingDismissedForUid, setOnboardingDismissedForUid] = useState('');
   const [softUpdateDismissed, setSoftUpdateDismissed] = useState(false);
   const [startupUpdate, setStartupUpdate] = useState(null);
-  const [splashReady, setSplashReady] = useState(false);
+  const [splashReady, setSplashReady] = useState(
+    () => Platform.OS === 'web' && getWebTabFromLocation() !== 'home'
+  );
   const [pushStatus, setPushStatus] = useState(null);
   const syncedUidRef = useRef('');
   const seenSmsIdsRef = useRef(new Set());
@@ -139,11 +167,47 @@ export default function App() {
       }
       return nextTab;
     });
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.history?.pushState) {
+      const targetPath = TAB_TO_WEB_PATH[nextTab] || '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ tab: nextTab }, '', targetPath);
+      }
+    }
+  }, []);
+
+  const goToTourStep = useCallback(
+    (nextIndex) => {
+      if (nextIndex === null || nextIndex < 0 || nextIndex >= GUIDE_STEPS.length) {
+        setTourStepIndex(null);
+        return;
+      }
+      const step = GUIDE_STEPS[nextIndex];
+      setTourStepIndex(nextIndex);
+      if (step?.target) {
+        navigateToTab(step.target);
+      }
+    },
+    [navigateToTab]
+  );
+
+  const activeTourStep = tourStepIndex !== null ? GUIDE_STEPS[tourStepIndex] : null;
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return undefined;
+    const onPopState = () => {
+      setTab(getWebTabFromLocation());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (tourStepIndex !== null) {
+        setTourStepIndex(null);
+        return true;
+      }
       if (smsDisclosureOpen) {
         setSmsDisclosureOpen(false);
         return true;
@@ -185,7 +249,7 @@ export default function App() {
       return false;
     });
     return () => subscription.remove();
-  }, [activeUser?.uid, categoriesModalOpen, data, guideOpen, onboardingDismissedForUid, onboardingOpen, smsDisclosureOpen, subsModalTab, tab]);
+  }, [activeUser?.uid, categoriesModalOpen, data, guideOpen, onboardingDismissedForUid, onboardingOpen, smsDisclosureOpen, subsModalTab, tab, tourStepIndex]);
 
   useEffect(() => {
     return subscribeAuthExpired(() => {
@@ -405,6 +469,7 @@ export default function App() {
         const scan = await scanInboxAndAutoLog({
           categories: currData.categories,
           existingIds,
+          existingTransactions: currData.transactions,
           saveTx: (tx) => api.addExpense(tx),
           onFinishBatch: () => loadBootstrap(monthKey),
         });
@@ -445,6 +510,7 @@ export default function App() {
     const unsubscribeSms = subscribeToIncomingSms({
       categories: currData.categories,
       existingIds,
+      existingTransactions: currData.transactions,
       saveTx: (tx) => api.addExpense(tx),
       onAfterAdd: async (tx) => {
         await loadBootstrap(monthKey);
@@ -516,6 +582,7 @@ export default function App() {
         text: sharedText,
         categories: data.categories,
         existingIds,
+        existingTransactions: data.transactions,
         saveTx: (tx) => api.addExpense(tx),
       });
       if (!res.ignored) {
@@ -558,6 +625,7 @@ export default function App() {
         text: clip,
         categories: data.categories,
         existingIds,
+        existingTransactions: data.transactions,
         saveTx: (tx) => api.addExpense(tx),
       });
       if (res.ignored) {
@@ -641,12 +709,12 @@ export default function App() {
   const appUpdate = data?.appUpdate || startupUpdate;
   const forceUpdateBlocked = Boolean(appUpdate?.updateRequired && appUpdate?.updateType === 'FORCE');
 
-  if (!splashReady || !sessionLoaded || activeUser === undefined) {
+  if (!splashReady || !sessionLoaded || activeUser === undefined || (activeUser && !data && !error)) {
     return (
       <SafeAreaProvider>
         <SplashScreen
           theme={theme}
-          statusText="Checking updates & starting Finley..."
+          statusText={activeUser ? 'Opening your workspace...' : 'Checking updates & starting Finley...'}
           appUpdate={forceUpdateBlocked ? appUpdate : null}
         />
       </SafeAreaProvider>
@@ -657,64 +725,46 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
         <StatusBar style="dark" />
-        <Modal
-          visible={smsDisclosureOpen}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setSmsDisclosureOpen(false)}
-        >
-          <View style={{ flex: 1, justifyContent: 'center', padding: 22, backgroundColor: '#0008' }}>
-            <View
-              style={{
-                width: '100%',
-                maxWidth: 480,
-                alignSelf: 'center',
-                padding: 22,
-                borderRadius: 22,
-                backgroundColor: theme.surface,
-                borderWidth: 1,
-                borderColor: theme.border,
-                ...theme.shadowStrong,
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-                <Ionicons name="chatbubble-ellipses-outline" size={22} color={theme.primary} />
-                <Text style={{ flex: 1, fontSize: 18, fontWeight: '900', color: theme.text }}>
-                  How Finley uses SMS
-                </Text>
-              </View>
-              <Text style={{ fontSize: 13, lineHeight: 19, color: theme.textMuted }}>
-                Automatic capture is optional. If you enable it, Finley reads SMS message text and time to find bank and UPI transaction alerts.
-              </Text>
-              <View style={{ gap: 9, marginTop: 12 }}>
-                <Text style={{ fontSize: 13, lineHeight: 19, color: theme.text }}>
-                  • Inbox scans check up to 100 messages from the last 7 days on this device. Matching transaction details are saved to your Finley account.
-                </Text>
-                <Text style={{ fontSize: 13, lineHeight: 19, color: theme.text }}>
-                  • While enabled, incoming debit-like SMS text may be sent securely to Finley’s server for parsing. Parsed transaction details are saved to your account for syncing.
-                </Text>
-                <Text style={{ fontSize: 13, lineHeight: 19, color: theme.text }}>
-                  • You can decline and use manual entry, or copy/share an SMS to Finley without granting SMS access. You can revoke SMS access in Android Settings.
-                </Text>
-              </View>
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
-                <AppButton
-                  title="Not Now"
-                  variant="secondary"
-                  onPress={() => setSmsDisclosureOpen(false)}
-                  theme={theme}
-                  style={{ flex: 1 }}
-                />
-                <AppButton
-                  title="Agree & Continue"
-                  onPress={handleConfirmSmsDisclosure}
-                  theme={theme}
-                  style={{ flex: 1 }}
-                />
-              </View>
+        <BottomSheet
+          isOpen={smsDisclosureOpen}
+          onClose={() => setSmsDisclosureOpen(false)}
+          title="How Finley uses SMS"
+          subtitle="Automatic capture is optional."
+          theme={theme}
+          maxWidth={480}
+          footer={
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <AppButton
+                title="Not Now"
+                variant="secondary"
+                onPress={() => setSmsDisclosureOpen(false)}
+                theme={theme}
+                style={{ flex: 1 }}
+              />
+              <AppButton
+                title="Agree & Continue"
+                onPress={handleConfirmSmsDisclosure}
+                theme={theme}
+                style={{ flex: 1 }}
+              />
             </View>
+          }
+        >
+          <Text style={{ fontSize: 13, lineHeight: 19, color: theme.textMuted }}>
+            If you enable automatic capture, Finley reads SMS message text and time to find bank and UPI transaction alerts.
+          </Text>
+          <View style={{ gap: 9, marginTop: 12 }}>
+            <Text style={{ fontSize: 13, lineHeight: 19, color: theme.text }}>
+              • Inbox scans check up to 100 messages from the last 7 days on this device. Matching transaction details are saved to your Finley account.
+            </Text>
+            <Text style={{ fontSize: 13, lineHeight: 19, color: theme.text }}>
+              • While enabled, incoming debit-like SMS text may be sent securely to Finley’s server for parsing. Parsed transaction details are saved to your account for syncing.
+            </Text>
+            <Text style={{ fontSize: 13, lineHeight: 19, color: theme.text }}>
+              • You can decline and use manual entry, or copy/share an SMS to Finley without granting SMS access. You can revoke SMS access in Android Settings.
+            </Text>
           </View>
-        </Modal>
+        </BottomSheet>
         {forceUpdateBlocked ? (
           <SplashScreen theme={theme} appUpdate={appUpdate} />
         ) : !activeUser ? (
@@ -749,24 +799,7 @@ export default function App() {
               </View>
             </View>
           </View>
-        ) : !data ? (
-          <View style={styles.center}>
-            <View
-              style={[
-                styles.errorCard,
-                { backgroundColor: theme.surface, borderColor: theme.border, maxWidth: 340 },
-                theme.shadow,
-              ]}
-            >
-              <FinleyLogo size={48} />
-              <ActivityIndicator size="small" color={theme.primary} style={{ marginTop: 16 }} />
-              <Text style={[styles.syncText, { color: theme.text }]}>Opening your workspace</Text>
-              <Text style={[styles.errText, { color: theme.textMuted, marginBottom: 0 }]}>
-                Loading budgets, categories &amp; transactions...
-              </Text>
-            </View>
-          </View>
-        ) : (
+        ) : !data ? null : (
           <AppShell
             theme={theme}
             tab={tab}
@@ -827,6 +860,71 @@ export default function App() {
               </View>
             ) : null}
             <View style={{ flex: 1 }}>
+              {activeTourStep ? (
+                <View
+                  style={{
+                    marginHorizontal: 14,
+                    marginTop: 10,
+                    marginBottom: 4,
+                    padding: 12,
+                    borderRadius: 14,
+                    backgroundColor: theme.surface,
+                    borderWidth: 1.5,
+                    borderColor: theme.primary,
+                    gap: 8,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                      <Ionicons name="navigate" size={14} color={theme.primary} />
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: theme.primary }}>
+                        Tour Step {tourStepIndex + 1} of {GUIDE_STEPS.length}: {activeTourStep.title}
+                      </Text>
+                    </View>
+                    <Pressable onPress={() => setTourStepIndex(null)} hitSlop={8} style={webCursor}>
+                      <Ionicons name="close" size={17} color={theme.textMuted} />
+                    </Pressable>
+                  </View>
+                  <Text style={{ fontSize: 12, color: theme.textMuted, lineHeight: 17 }}>
+                    {activeTourStep.tourHint}
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: theme.emerald, flex: 1 }} numberOfLines={1}>
+                      {activeTourStep.nav}
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      {tourStepIndex > 0 ? (
+                        <AppButton
+                          title="Back"
+                          variant="secondary"
+                          size="sm"
+                          onPress={() => goToTourStep(tourStepIndex - 1)}
+                          theme={theme}
+                        />
+                      ) : null}
+                      {tourStepIndex === 0 ? (
+                        <AppButton
+                          title="Setup"
+                          variant="secondary"
+                          size="sm"
+                          onPress={() => setOnboardingOpen(true)}
+                          theme={theme}
+                        />
+                      ) : null}
+                      <AppButton
+                        title={tourStepIndex + 1 < GUIDE_STEPS.length ? 'Next ›' : 'Finish'}
+                        size="sm"
+                        onPress={() =>
+                          tourStepIndex + 1 < GUIDE_STEPS.length
+                            ? goToTourStep(tourStepIndex + 1)
+                            : setTourStepIndex(null)
+                        }
+                        theme={theme}
+                      />
+                    </View>
+                  </View>
+                </View>
+              ) : null}
               {tab === 'home' && (
                 <HomeScreen
                   theme={theme}
@@ -846,6 +944,7 @@ export default function App() {
                   onScanSmsNow={handleScanSmsNow}
                   onReadClipboardSms={handleReadClipboardSms}
                   onOpenGuide={() => setGuideOpen(true)}
+                  onStartTour={(idx = 0) => goToTourStep(idx)}
                   onOpenSubscriptions={(tabName = 'recurring') => setSubsModalTab(tabName)}
                   onOpenCategoriesModal={() => setCategoriesModalOpen(true)}
                 />
@@ -870,6 +969,7 @@ export default function App() {
                   paymentMethods={data.paymentMethods}
                   settings={data.settings}
                   onSubmit={handleAdd}
+                  onSaveSettings={handleSaveSettings}
                   onSaveCategory={handleSaveCategory}
                   onSavePaymentMethod={handleSavePaymentMethod}
                   onReadClipboard={readClipboardText}
@@ -932,6 +1032,7 @@ export default function App() {
               theme={theme}
               autoSmsEnabled={autoSmsEnabled}
               onEnableAutoSms={handleEnableAutoSms}
+              onStartTour={(idx = 0) => goToTourStep(idx)}
               onNavigate={(target) => {
                 if (target === 'subscriptions') setSubsModalTab('recurring');
                 else navigateToTab(target);
@@ -969,6 +1070,7 @@ export default function App() {
               theme={theme}
               categories={data.categories}
               paymentMethods={data.paymentMethods}
+              settings={data.settings}
               onSaveCategory={handleSaveCategory}
               onSavePaymentMethod={handleSavePaymentMethod}
             />

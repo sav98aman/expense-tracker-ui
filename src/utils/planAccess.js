@@ -39,6 +39,14 @@ const DEFAULT_POLICIES = {
     uiRoutes: ['subscriptions:recurring'],
     freeLimit: ENV_CONFIG.subscription?.freeMaxRecurringTrackers ?? 5,
   },
+  ADVANCED_REPORTS: {
+    featureKey: 'ADVANCED_REPORTS',
+    title: 'Yearly, Custom Range & Comparison Reports',
+    message: 'Full-year reports, custom date ranges, timeframe comparisons, and deep Excel/PDF analytics require Finley Pro or Family.',
+    allowedPlans: ['PRO_MONTHLY', 'PRO_YEARLY', 'FAMILY_YEARLY'],
+    uiRoutes: ['reports:advanced'],
+    freeLimit: 0,
+  },
 };
 
 const ROUTE_TO_FEATURE = {
@@ -46,6 +54,7 @@ const ROUTE_TO_FEATURE = {
   'insights:advanced': 'ADVANCED_ANALYTICS',
   'settings:categories': 'UNLIMITED_CATEGORIES',
   'subscriptions:recurring': 'UNLIMITED_RECURRING',
+  'reports:advanced': 'ADVANCED_REPORTS',
 };
 
 function shiftMonthOffset(monthKey, delta) {
@@ -122,6 +131,16 @@ export function checkFeatureAccess(subscription, featureKey, context = {}) {
       };
     }
     return { allowed: true, featureKey, policy };
+  }
+
+  if (featureKey === 'ADVANCED_REPORTS') {
+    const scope = String(context.scope || 'MONTH').toUpperCase();
+    const cmp = String(context.compareMode || 'NONE').toUpperCase();
+    const currentMonth = todayIsoDate().slice(0, 7);
+    const reqMonth = String(context.monthKey || currentMonth);
+    if (scope === 'MONTH' && (cmp === 'NONE' || !cmp) && reqMonth === currentMonth) {
+      return { allowed: true, featureKey, policy };
+    }
   }
 
   if (typeof policy.freeLimit === 'number' && policy.freeLimit > 0 && context.currentCount != null) {
