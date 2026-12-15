@@ -19,7 +19,6 @@ import {
 } from '../components/ui/AppPrimitives';
 
 const FALLBACK_MODES = ['UPI', 'Card', 'Cash', 'NetBanking'];
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'BACK'];
 
 export function AddScreen({
   theme,
@@ -108,17 +107,6 @@ export function AddScreen({
     if (type === 'success') {
       setTimeout(() => setToast((curr) => (curr.text === text ? { type: '', text: '' } : curr)), 2800);
     }
-  }
-
-  function onKeyPress(key) {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    setAmountStr((prev) => {
-      if (key === 'BACK') return prev.length <= 1 ? '0' : prev.slice(0, -1);
-      if (key === '.') return prev.includes('.') ? prev : `${prev}.`;
-      if (prev === '0') return key;
-      if (prev.length >= 8) return prev;
-      return `${prev}${key}`;
-    });
   }
 
   function handleDirectAmountChange(raw) {
@@ -451,9 +439,9 @@ export function AddScreen({
                     styles.amountDigits,
                     {
                       color: theme.text,
-                      width: Math.max(48, Math.min(220, (amountStr.length || 1) * 28 + 14)),
+                      width: Math.max(38, Math.min(220, ((amountFocused && amountStr === '0' ? '0' : amountStr).length || 1) * 28 + 10)),
                       maxWidth: '72%',
-                      textAlign: 'center',
+                      textAlign: 'left',
                       paddingVertical: 0,
                       paddingHorizontal: 2,
                       ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : null),
@@ -673,7 +661,7 @@ export function AddScreen({
               <View style={{ flexDirection: 'row', gap: 10, marginBottom: isWide ? 10 : 0 }}>
                 <InputField
                   label={isWide ? 'Where (Merchant)' : undefined}
-                  placeholder="Where (Swiggy, Shell...)"
+                  placeholder="Where (Swiggy...)"
                   value={merchant}
                   onChangeText={setMerchant}
                   theme={theme}
@@ -681,7 +669,7 @@ export function AddScreen({
                 />
                 <InputField
                   label={isWide ? 'Why (Description)' : undefined}
-                  placeholder="Why / Description..."
+                  placeholder="Why / Note..."
                   value={description}
                   onChangeText={setDescription}
                   theme={theme}
@@ -711,53 +699,21 @@ export function AddScreen({
               ) : null}
             </Card>
 
-            {/* Tactile Numeric Keypad */}
-            <Card theme={theme} padding={14}>
-              <View style={styles.keypadGrid}>
-                {KEYS.map((k) => (
-                  <Pressable
-                    key={k}
-                    onPress={() => onKeyPress(k)}
-                    style={({ pressed, hovered }) => [
-                      styles.keyBtn,
-                      {
-                        backgroundColor: pressed
-                          ? theme.primarySoft
-                          : hovered
-                            ? (theme.surfaceContainerHigh || theme.border)
-                            : theme.surfaceAlt,
-                        borderColor: 'transparent',
-                        borderRadius: RADII.md,
-                      },
-                      webCursor,
-                    ]}
-                  >
-                    {k === 'BACK' ? (
-                      <Ionicons name="backspace-outline" size={21} color={theme.text} />
-                    ) : (
-                      <Text style={[styles.keyText, { color: theme.text }]}>{k}</Text>
-                    )}
-                  </Pressable>
-                ))}
-              </View>
-
-              <AppButton
-                title={
-                  saving
-                    ? 'Saving...'
-                    : isInvestmentEntry
-                      ? 'Save Investment (+)'
-                      : 'Save Debit / Expense (-)'
-                }
-                icon="checkmark-circle"
-                variant={isInvestmentEntry ? 'emerald' : 'primary'}
-                size="lg"
-                loading={saving}
-                onPress={handleSave}
-                theme={theme}
-                style={{ marginTop: 12 }}
-              />
-            </Card>
+            <AppButton
+              title={
+                saving
+                  ? 'Saving...'
+                  : isInvestmentEntry
+                    ? 'Save Investment (+)'
+                    : 'Save Debit / Expense (-)'
+              }
+              icon="checkmark-circle"
+              variant={isInvestmentEntry ? 'emerald' : 'primary'}
+              size="lg"
+              loading={saving}
+              onPress={handleSave}
+              theme={theme}
+            />
           </View>
         </View>
       </ScrollView>
@@ -1063,9 +1019,6 @@ const styles = StyleSheet.create({
   wrapChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, alignItems: 'center' },
   catPill: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 99, borderWidth: 1 },
   miniChip: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 99, borderWidth: 1 },
-  keypadGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 },
-  keyBtn: { width: '31.8%', height: 48, borderRadius: 13, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  keyText: { fontSize: 20, fontWeight: '800' },
   modalOverlay: { flex: 1 },
   modalCard: { borderWidth: 1, padding: 22 },
   modalTitle: { fontSize: 18, fontWeight: '800', marginBottom: 14 },
