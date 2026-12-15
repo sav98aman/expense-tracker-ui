@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -34,6 +34,8 @@ export function AddScreen({
 }) {
   const [entryType, setEntryType] = useState('All');
   const [amountStr, setAmountStr] = useState('0');
+  const [amountFocused, setAmountFocused] = useState(false);
+  const amountInputRef = useRef(null);
   const [category, setCategory] = useState(categories[0]?.category || ENV_CONFIG.defaultCategoryName);
   const [subCategory, setSubCategory] = useState('');
   const [paymentMode, setPaymentMode] = useState(paymentMethods[0]?.name || ENV_CONFIG.defaultPaymentMode);
@@ -120,14 +122,19 @@ export function AddScreen({
   }
 
   function handleDirectAmountChange(raw) {
-    const cleaned = raw.replace(/[^0-9.]/g, '');
+    const cleaned = String(raw || '').replace(/[^0-9.]/g, '');
     if (!cleaned) {
       setAmountStr('0');
       return;
     }
     const parts = cleaned.split('.');
-    const normalized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned;
-    setAmountStr(normalized.slice(0, 9));
+    let normalized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned;
+    if (normalized.startsWith('.')) {
+      normalized = `0${normalized}`;
+    } else {
+      normalized = normalized.replace(/^0+(?=\d)/, '');
+    }
+    setAmountStr((normalized || '0').slice(0, 9));
   }
 
   function applyQuickText(text) {
@@ -412,29 +419,48 @@ export function AddScreen({
                 </View>
               </View>
 
-              <View style={styles.amountHero}>
-                <Text style={[styles.currency, { color: isInvestmentEntry ? theme.emerald : theme.rose }]}>
+              <Pressable
+                onPress={() => amountInputRef.current?.focus()}
+                style={styles.amountHero}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[styles.currency, { color: isInvestmentEntry ? theme.emerald : theme.rose }]}
+                >
                   {isInvestmentEntry ? `+${currencySymbol}` : `-${currencySymbol}`}
                 </Text>
-                {Platform.OS === 'web' ? (
-                  <TextInput
-                    value={amountStr}
-                    onChangeText={handleDirectAmountChange}
-                    keyboardType="numeric"
-                    style={[
-                      styles.amountDigits,
-                      {
-                        color: theme.text,
-                        minWidth: 120,
-                        textAlign: 'center',
-                        outlineStyle: 'none',
-                      },
-                    ]}
-                  />
-                ) : (
-                  <Text style={[styles.amountDigits, { color: theme.text }]}>{amountStr}</Text>
-                )}
-              </View>
+                <TextInput
+                  ref={amountInputRef}
+                  value={amountFocused && amountStr === '0' ? '' : amountStr}
+                  placeholder="0"
+                  placeholderTextColor={theme.textSubtle}
+                  onFocus={() => setAmountFocused(true)}
+                  onBlur={() => {
+                    setAmountFocused(false);
+                    setAmountStr((prev) => (prev === '' || prev === '.' ? '0' : prev));
+                  }}
+                  onChangeText={handleDirectAmountChange}
+                  keyboardType={Platform.OS === 'ios' ? 'decimal-pad' : 'numeric'}
+                  inputMode="decimal"
+                  returnKeyType="done"
+                  showSoftInputOnFocus
+                  selectTextOnFocus
+                  maxLength={9}
+                  accessibilityLabel="Transaction amount"
+                  style={[
+                    styles.amountDigits,
+                    {
+                      color: theme.text,
+                      width: Math.max(48, Math.min(220, (amountStr.length || 1) * 28 + 14)),
+                      maxWidth: '72%',
+                      textAlign: 'center',
+                      paddingVertical: 0,
+                      paddingHorizontal: 2,
+                      ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : null),
+                    },
+                  ]}
+                />
+              </Pressable>
 
               {/* Quick-add amount pills matching Figma */}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 12 }}>
@@ -1015,8 +1041,20 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   wideGrid: { flexDirection: 'row', alignItems: 'flex-start' },
-  amountHero: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 10 },
-  currency: { fontSize: 30, fontWeight: '900', marginRight: 6 },
+  amountHero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    maxWidth: '100%',
+  },
+  currency: {
+    fontSize: 30,
+    fontWeight: '900',
+    marginRight: 4,
+    flexShrink: 0,
+    ...(Platform.OS === 'web' ? { whiteSpace: 'nowrap' } : null),
+  },
   amountDigits: { fontSize: 44, fontWeight: '900', fontVariant: ['tabular-nums'], letterSpacing: -1 },
   cardTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   cardLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
