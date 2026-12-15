@@ -7,12 +7,12 @@ import { formatMonthLabel } from '../../utils/format';
 import { FinleyLogo } from './FinleyLogo';
 
 const PAGE_TITLES = {
-  home: { title: 'Home', subtitle: 'Budget pacing, safe-to-spend & live balances' },
-  expenses: { title: 'History', subtitle: 'Search, filter & edit every transaction' },
-  add: { title: 'Add Entry', subtitle: 'Manual entry, quick text & SMS capture' },
-  insights: { title: 'Insights', subtitle: 'Cashflow trends, heatmaps & forecasting' },
-  settings: { title: 'Settings', subtitle: 'Profile, security, push alerts & budget preferences' },
-  admin: { title: 'Admin Console', subtitle: 'Users, plans catalog & app rollout controls' },
+  home: { title: 'Home', shortTitle: 'Home', subtitle: 'Budget pacing, safe-to-spend & live balances' },
+  expenses: { title: 'History', shortTitle: 'History', subtitle: 'Search, filter & edit every transaction' },
+  add: { title: 'Add Entry', shortTitle: 'Add Entry', subtitle: 'Manual entry, quick text & SMS capture' },
+  insights: { title: 'Insights', shortTitle: 'Insights', subtitle: 'Cashflow trends, heatmaps & forecasting' },
+  settings: { title: 'Settings', shortTitle: 'Settings', subtitle: 'Profile, security, push alerts & budget preferences' },
+  admin: { title: 'Admin Console', shortTitle: 'Admin', subtitle: 'Users, plans catalog & app rollout controls' },
 };
 
 export function AppShell({
@@ -43,7 +43,116 @@ export function AppShell({
   const displayName = dbUser?.displayName || user?.displayName || user?.email?.split('@')[0] || 'Account';
 
   if (!useSidebar) {
-    return <View style={{ flex: 1, backgroundColor: theme.bg }}>{children}</View>;
+    return (
+      <View style={{ flex: 1, backgroundColor: theme.bg }}>
+        {/* Unified Sticky Mobile App Bar (Shell Parity across all tabs) */}
+        <View
+          style={[
+            styles.mobileTopBar,
+            { backgroundColor: theme.bg, borderBottomColor: theme.border },
+          ]}
+        >
+          <View style={styles.mobileBrandRow}>
+            <FinleyLogo size={34} />
+            <View style={{ minWidth: 0 }}>
+              <Text style={[styles.mobileBrandTitle, { color: theme.text }]} numberOfLines={1}>
+                Finley
+              </Text>
+              <Text style={[styles.mobilePageSub, { color: theme.textMuted }]} numberOfLines={1}>
+                {pageMeta.shortTitle || pageMeta.title}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.mobileTopActions}>
+            <View
+              style={[
+                styles.mobileMonthPill,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}
+            >
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  onChangeMonth(-1);
+                }}
+                hitSlop={8}
+                accessibilityLabel="Previous month"
+                style={webCursor}
+              >
+                <Ionicons name="chevron-back" size={14} color={theme.textMuted} />
+              </Pressable>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '700',
+                  color: theme.text,
+                  fontVariant: ['tabular-nums'],
+                  minWidth: 56,
+                  textAlign: 'center',
+                }}
+                numberOfLines={1}
+              >
+                {formatMonthLabel(monthKey)}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  onChangeMonth(1);
+                }}
+                hitSlop={8}
+                accessibilityLabel="Next month"
+                style={webCursor}
+              >
+                <Ionicons name="chevron-forward" size={14} color={theme.textMuted} />
+              </Pressable>
+            </View>
+
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                onToggleStealth?.();
+              }}
+              accessibilityLabel="Hide amounts"
+              style={({ hovered }) => [
+                styles.mobileCircleBtn,
+                {
+                  backgroundColor: stealth ? theme.primarySoft : hovered ? theme.surfaceAlt : theme.surface,
+                  borderColor: stealth ? theme.primary : theme.border,
+                },
+                webCursor,
+              ]}
+            >
+              <Ionicons
+                name={stealth ? 'eye-off-outline' : 'eye-outline'}
+                size={17}
+                color={stealth ? theme.primary : theme.textMuted}
+              />
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                onOpenGuide?.();
+              }}
+              accessibilityLabel="Help and guide"
+              style={({ hovered }) => [
+                styles.mobileCircleBtn,
+                {
+                  backgroundColor: hovered ? theme.primarySoft : theme.surface,
+                  borderColor: theme.primary,
+                },
+                webCursor,
+              ]}
+            >
+              <Ionicons name="help" size={17} color={theme.primary} />
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={{ flex: 1 }}>{children}</View>
+      </View>
+    );
   }
 
   return (
@@ -358,6 +467,21 @@ export function AppShell({
                 color={stealth ? theme.primary : theme.text}
               />
             </Pressable>
+
+            <Pressable
+              onPress={onOpenGuide}
+              accessibilityLabel="Help and guide"
+              style={({ hovered }) => [
+                styles.toolIconBtn,
+                {
+                  backgroundColor: hovered ? theme.primarySoft : theme.surface,
+                  borderColor: theme.primary,
+                },
+                webCursor,
+              ]}
+            >
+              <Ionicons name="help" size={16} color={theme.primary} />
+            </Pressable>
           </View>
         </View>
 
@@ -467,6 +591,56 @@ const styles = StyleSheet.create({
   mainColumn: {
     flex: 1,
     minWidth: 0,
+  },
+  mobileTopBar: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  mobileBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minWidth: 0,
+    flexShrink: 1,
+  },
+  mobileBrandTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    lineHeight: 19,
+  },
+  mobilePageSub: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    lineHeight: 14,
+  },
+  mobileTopActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  mobileMonthPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    height: 34,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
+  mobileCircleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   topHeader: {
     height: 68,

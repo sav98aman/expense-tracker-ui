@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
-import { CHART_PALETTE, webCursor } from '../theme';
+import { CHART_PALETTE, useResponsive, webCursor } from '../theme';
 import { formatMoney, getCurrencySymbol } from '../utils/format';
 
 /**
@@ -64,11 +64,12 @@ export function SemiGauge({
  */
 export function DonutChart({ items = [], settings, stealth, theme }) {
   const [selectedIdx, setSelectedIdx] = useState(null);
+  const { isWide } = useResponsive();
   const nonZero = items.filter((i) => i.value > 0);
   const total = Math.max(1, nonZero.reduce((s, i) => s + i.value, 0));
 
-  const size = 152;
-  const strokeWidth = 20;
+  const size = isWide ? 156 : 168;
+  const strokeWidth = isWide ? 20 : 22;
   const r = (size - strokeWidth) / 2;
   const c = 2 * Math.PI * r;
 
@@ -97,7 +98,12 @@ export function DonutChart({ items = [], settings, stealth, theme }) {
 
   return (
     <View>
-      <View style={styles.donutRow}>
+      <View
+        style={[
+          styles.donutRow,
+          !isWide && { flexDirection: 'column', alignItems: 'center', gap: 18 },
+        ]}
+      >
         <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
           <Svg width={size} height={size}>
             <G transform={`rotate(-90 ${size / 2} ${size / 2})`}>
@@ -153,38 +159,62 @@ export function DonutChart({ items = [], settings, stealth, theme }) {
           </View>
         </View>
 
-        <View style={styles.legendCol}>
-          {segments.slice(0, 6).map((seg) => {
+        <View
+          style={[
+            styles.legendCol,
+            !isWide && { width: '100%', flex: 0, gap: 0, borderTopWidth: 1, borderTopColor: theme.border },
+          ]}
+        >
+          {segments.slice(0, 6).map((seg, rowIdx) => {
             const isSel = selectedIdx === seg.idx;
             return (
               <Pressable
                 key={seg.label}
                 onPress={() => onSelect(seg.idx)}
                 style={({ hovered }) => [
-                  styles.legendPill,
-                  {
-                    backgroundColor: isSel
-                      ? `${seg.color}1E`
-                      : hovered
-                        ? theme.surfaceHover
-                        : theme.surfaceAlt,
-                    borderColor: isSel ? `${seg.color}55` : 'transparent',
-                  },
+                  isWide ? styles.legendPill : styles.legendListRow,
+                  isWide
+                    ? {
+                        backgroundColor: isSel
+                          ? `${seg.color}14`
+                          : hovered
+                            ? theme.surfaceHover
+                            : theme.surfaceAlt,
+                        borderColor: isSel ? `${seg.color}4D` : 'transparent',
+                      }
+                    : {
+                        backgroundColor: isSel
+                          ? `${seg.color}12`
+                          : hovered
+                            ? theme.surfaceHover
+                            : 'transparent',
+                        borderTopWidth: rowIdx > 0 ? 1 : 0,
+                        borderTopColor: theme.border,
+                      },
                   webCursor,
                 ]}
               >
                 <View style={[styles.legendDot, { backgroundColor: seg.color }]} />
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }} numberOfLines={1}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text }} numberOfLines={1}>
                     {seg.label}
                   </Text>
-                  <Text style={{ fontSize: 10.5, fontWeight: '600', color: theme.textMuted, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
-                    {formatMoney(seg.value, settings, stealth)}
+                  {isWide ? (
+                    <Text style={{ fontSize: 10.5, fontWeight: '600', color: theme.textMuted, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+                      {formatMoney(seg.value, settings, stealth)}
+                    </Text>
+                  ) : null}
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  {!isWide ? (
+                    <Text style={{ fontSize: 12.5, fontWeight: '600', color: theme.textMuted, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+                      {formatMoney(seg.value, settings, stealth)}
+                    </Text>
+                  ) : null}
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: seg.color, minWidth: 34, textAlign: 'right', fontVariant: ['tabular-nums'] }}>
+                    {seg.pct === 0 && seg.value > 0 ? '<1%' : `${seg.pct}%`}
                   </Text>
                 </View>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: seg.color, fontVariant: ['tabular-nums'] }}>
-                  {seg.pct === 0 && seg.value > 0 ? '<1%' : `${seg.pct}%`}
-                </Text>
               </Pressable>
             );
           })}
@@ -361,7 +391,7 @@ export function AreaTrendChart({
   return (
     <View>
       {showChartModeToggle && hasDaily ? (
-        <View style={styles.modeRow}>
+        <View style={[styles.modeRow, { backgroundColor: theme.surfaceAlt }]}>
           {[
             { key: 'all', label: 'All 3 Lines' },
             { key: 'total', label: 'Total vs Pace' },
@@ -378,17 +408,17 @@ export function AreaTrendChart({
                 style={[
                   styles.modePill,
                   {
-                    backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
-                    borderColor: active ? `${theme.primary}45` : theme.border,
+                    backgroundColor: active ? theme.primarySoft : 'transparent',
+                    borderColor: 'transparent',
                   },
                   webCursor,
                 ]}
               >
                 <Text
                   style={{
-                    fontSize: 11,
-                    fontWeight: active ? '800' : '600',
-                    color: active ? theme.primary : theme.textMuted,
+                    fontSize: 11.5,
+                    fontWeight: active ? '700' : '600',
+                    color: active ? (theme.onPrimarySoft || theme.primary) : theme.textMuted,
                   }}
                 >
                   {m.label}
@@ -710,7 +740,14 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
   },
-  legendDot: { width: 8, height: 8, borderRadius: 99 },
+  legendDot: { width: 10, height: 10, borderRadius: 99 },
+  legendListRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 4,
+  },
   floatingTooltip: {
     position: 'absolute',
     top: 6,
@@ -735,14 +772,19 @@ const styles = StyleSheet.create({
   },
   modeRow: {
     flexDirection: 'row',
-    gap: 6,
-    marginBottom: 6,
+    gap: 4,
+    marginBottom: 8,
+    padding: 4,
+    borderRadius: 999,
   },
   modePill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 99,
-    borderWidth: 1,
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 0,
   },
   seriesLegend: {
     flexDirection: 'row',

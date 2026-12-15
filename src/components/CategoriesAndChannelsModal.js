@@ -156,15 +156,15 @@ export function CategoriesAndChannelsModal({
                     style={[
                       styles.chip,
                       {
-                        backgroundColor: theme.indigoSoft,
-                        borderColor: `${theme.indigo}38`,
+                        backgroundColor: theme.primarySoft,
+                        borderColor: `${theme.primary}35`,
                         flexDirection: 'row',
                         alignItems: 'center',
                         gap: 6,
                       },
                     ]}
                   >
-                    <Text style={[styles.chipText, { color: theme.indigo }]}>{pm.name}</Text>
+                    <Text style={[styles.chipText, { color: theme.onPrimarySoft || theme.primary }]}>{pm.name}</Text>
                     {paymentMethods.length > 1 ? (
                       <Pressable
                         onPress={async () => {
@@ -173,7 +173,7 @@ export function CategoriesAndChannelsModal({
                         }}
                         style={webCursor}
                       >
-                        <Ionicons name="close-circle" size={15} color={theme.indigo} />
+                        <Ionicons name="close-circle" size={15} color={theme.primary} />
                       </Pressable>
                     ) : null}
                   </View>

@@ -183,8 +183,8 @@ export function ReportExportModal({
         </View>
       }
     >
-      {error ? <AlertBanner tone="danger" message={error} theme={theme} style={{ marginBottom: 10 }} /> : null}
-      {successMsg ? <AlertBanner tone="success" message={successMsg} theme={theme} style={{ marginBottom: 10 }} /> : null}
+      {error ? <AlertBanner tone="error" text={error} onDismiss={() => setError('')} theme={theme} style={{ marginBottom: 10 }} /> : null}
+      {successMsg ? <AlertBanner tone="success" text={successMsg} onDismiss={() => setSuccessMsg('')} theme={theme} style={{ marginBottom: 10 }} /> : null}
 
       {!isPro ? (
         <View
@@ -216,8 +216,8 @@ export function ReportExportModal({
       <SectionHeader title="1. Export Format" theme={theme} />
       <View style={styles.pillRow}>
         {[
-          { key: 'pdf', label: 'PDF (Pie & Bar Charts)', icon: 'document-text-outline' },
-          { key: 'xlsx', label: 'Excel .xlsx (No Formulas)', icon: 'grid-outline' },
+          { key: 'pdf', label: 'PDF Report', sub: 'Charts & summary', icon: 'document-text-outline' },
+          { key: 'xlsx', label: 'Excel .xlsx', sub: 'Protected sheets', icon: 'grid-outline' },
         ].map((f) => {
           const active = format === f.key;
           return (
@@ -227,16 +227,33 @@ export function ReportExportModal({
               style={[
                 styles.choiceCard,
                 {
-                  backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
+                  backgroundColor: active ? theme.primarySoft : theme.surface,
                   borderColor: active ? theme.primary : theme.border,
+                  borderWidth: active ? 2 : 1,
                 },
                 webCursor,
               ]}
             >
-              <Ionicons name={f.icon} size={16} color={active ? theme.primary : theme.textMuted} />
-              <Text style={{ fontSize: 12, fontWeight: '800', color: active ? theme.primary : theme.text }}>
-                {f.label}
-              </Text>
+              <View
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 10,
+                  backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Ionicons name={f.icon} size={17} color={active ? '#FFFFFF' : theme.textMuted} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '800', color: active ? (theme.onPrimarySoft || theme.primary) : theme.text }} numberOfLines={1}>
+                  {f.label}
+                </Text>
+                <Text style={{ fontSize: 10.5, fontWeight: '600', color: theme.textMuted }} numberOfLines={1}>
+                  {f.sub}
+                </Text>
+              </View>
             </Pressable>
           );
         })}
@@ -253,13 +270,13 @@ export function ReportExportModal({
               style={[
                 styles.smallPill,
                 {
-                  backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                  backgroundColor: active ? theme.primarySoft : theme.surface,
                   borderColor: active ? theme.primary : theme.border,
                 },
                 webCursor,
               ]}
             >
-              <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.text }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: active ? (theme.onPrimarySoft || theme.primary) : theme.text }}>
                 {opt.label}
               </Text>
               {opt.pro && !isPro ? <Badge label="PRO" tone="primary" theme={theme} /> : null}
@@ -328,13 +345,13 @@ export function ReportExportModal({
               style={[
                 styles.smallPill,
                 {
-                  backgroundColor: active ? theme.indigoSoft : theme.surfaceAlt,
-                  borderColor: active ? theme.indigo : theme.border,
+                  backgroundColor: active ? theme.primarySoft : theme.surface,
+                  borderColor: active ? theme.primary : theme.border,
                 },
                 webCursor,
               ]}
             >
-              <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? theme.indigo : theme.text }}>
+              <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? (theme.onPrimarySoft || theme.primary) : theme.text }}>
                 {opt.label}
               </Text>
               {opt.pro && !isPro ? <Badge label="PRO" tone="primary" theme={theme} /> : null}
@@ -367,7 +384,7 @@ export function ReportExportModal({
       ) : null}
 
       {/* Live Preview */}
-      <View style={[styles.previewCard, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+      <View style={[styles.previewCard, { backgroundColor: theme.surfaceAlt, borderColor: 'transparent', borderWidth: 0 }]}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.textMuted }}>REPORT PREVIEW</Text>
           {previewLoading ? <ActivityIndicator size="small" color={theme.primary} /> : null}

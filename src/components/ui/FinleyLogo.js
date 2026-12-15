@@ -79,9 +79,9 @@ export function FinleyLogo({ size = 40, animated = false }) {
     <Svg width={size} height={size} viewBox="0 0 100 100">
       <Defs>
         <LinearGradient id="finleyBrandGrad" x1="0" y1="0" x2="1" y2="1">
-          <Stop offset="0%" stopColor="#10B981" />
-          <Stop offset="55%" stopColor="#059669" />
-          <Stop offset="100%" stopColor="#0F766E" />
+          <Stop offset="0%" stopColor="#185244" />
+          <Stop offset="55%" stopColor="#103A30" />
+          <Stop offset="100%" stopColor="#0B2B23" />
         </LinearGradient>
       </Defs>
 
@@ -117,12 +117,12 @@ export function FinleyLogo({ size = 40, animated = false }) {
       {/* Rising Wealth Growth Arc + Accent Node */}
       <Path
         d="M46 72C55 68 62 61 70 48"
-        stroke="#A7F3D0"
+        stroke="#A1F0C8"
         strokeWidth="6.5"
         strokeLinecap="round"
         fill="none"
       />
-      <Circle cx="72" cy="45" r="5.5" fill="#A7F3D0" />
+      <Circle cx="72" cy="45" r="5.5" fill="#A1F0C8" />
     </Svg>
   );
 
@@ -141,7 +141,7 @@ export function FinleyLogo({ size = 40, animated = false }) {
           height: size,
           borderRadius: Math.round(size * 0.34),
           borderWidth: 2,
-          borderColor: '#10B981',
+          borderColor: '#103A30',
           opacity: rippleOpacity,
           transform: [{ scale: rippleScale }],
         }}
@@ -155,7 +155,7 @@ export function FinleyLogo({ size = 40, animated = false }) {
           width: size,
           height: size,
           borderRadius: Math.round(size * 0.28),
-          backgroundColor: '#10B981',
+          backgroundColor: '#103A30',
           opacity: haloOpacity,
           transform: [{ scale: haloScale }],
         }}

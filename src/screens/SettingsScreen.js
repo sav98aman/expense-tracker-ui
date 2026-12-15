@@ -395,10 +395,10 @@ export function SettingsScreen({
           <View
             style={[
               styles.avatarCircle,
-              { backgroundColor: theme.primarySoft, borderColor: `${theme.primary}35` },
+              { backgroundColor: theme.primary, borderColor: theme.primary },
             ]}
           >
-            <Text style={{ fontSize: 19, fontWeight: '900', color: theme.primary }}>{initials}</Text>
+            <Text style={{ fontSize: 20, fontWeight: '800', color: '#FFFFFF' }}>{initials}</Text>
           </View>
         )}
 
@@ -458,7 +458,7 @@ export function SettingsScreen({
     <Card
       theme={theme}
       style={{
-        borderColor: isPro ? `${theme.emerald}55` : `${theme.primary}45`,
+        borderColor: isPro ? theme.primary : theme.border,
       }}
     >
       <SectionHeader
@@ -488,8 +488,8 @@ export function SettingsScreen({
   );
 
   // 3. ACCOUNT SECURITY SECTION (Collapsible)
-  const SecuritySection = (
-    <Card theme={theme}>
+  const SecurityBody = (
+    <>
       <Pressable
         onPress={() => {
           Haptics.selectionAsync().catch(() => {});
@@ -664,12 +664,12 @@ export function SettingsScreen({
           )}
         </View>
       ) : null}
-    </Card>
+    </>
   );
 
   // 4. PUSH NOTIFICATION PREFERENCES SECTION (Collapsible like Account Security)
-  const PushNotificationsSection = (
-    <Card theme={theme}>
+  const PushBody = (
+    <>
       <Pressable
         onPress={() => {
           Haptics.selectionAsync().catch(() => {});
@@ -981,13 +981,12 @@ export function SettingsScreen({
       )}
         </View>
       ) : null}
-    </Card>
+    </>
   );
 
   // 5. FINANCIAL PREFERENCES & BUDGET TARGETS + AUTO SMS (Collapsible)
-  const FinancialAndWorkspaceSection = (
-    <View style={{ gap: gridGap }}>
-      <Card theme={theme}>
+  const FinancialBody = (
+    <>
         <Pressable
           onPress={() => {
             Haptics.selectionAsync().catch(() => {});
@@ -1140,10 +1139,11 @@ export function SettingsScreen({
         />
           </View>
         ) : null}
-      </Card>
+    </>
+  );
 
-      {/* Auto-Read SMS (Android) - Collapsible */}
-      <Card theme={theme}>
+  const AutoSmsBody = (
+    <>
         <Pressable
           onPress={() => {
             Haptics.selectionAsync().catch(() => {});
@@ -1241,8 +1241,7 @@ export function SettingsScreen({
         ) : null}
           </View>
         ) : null}
-      </Card>
-    </View>
+    </>
   );
 
   // 6. SUPPORT & ACCOUNT ACTIONS SECTION
@@ -1315,19 +1314,28 @@ export function SettingsScreen({
           <View style={{ flex: 0.94, gap: gridGap }}>
             {ProfileSection}
             {MembershipSection}
-            {SecuritySection}
-            {PushNotificationsSection}
+            <Card theme={theme}>{SecurityBody}</Card>
+            <Card theme={theme}>{PushBody}</Card>
             {SupportAndAccountSection}
           </View>
-          <View style={{ flex: 1.12, gap: gridGap }}>{FinancialAndWorkspaceSection}</View>
+          <View style={{ flex: 1.12, gap: gridGap }}>
+            <Card theme={theme}>{FinancialBody}</Card>
+            <Card theme={theme}>{AutoSmsBody}</Card>
+          </View>
         </View>
       ) : (
         <View style={{ gap: gridGap }}>
           {ProfileSection}
           {MembershipSection}
-          {SecuritySection}
-          {PushNotificationsSection}
-          {FinancialAndWorkspaceSection}
+          <Text style={[styles.microLabel, { color: theme.textMuted, paddingHorizontal: 4, marginTop: 4 }]}>
+            PREFERENCES &amp; AUTOMATION
+          </Text>
+          <Card theme={theme} padding={0} style={{ overflow: 'hidden' }}>
+            <View style={{ padding: 16 }}>{SecurityBody}</View>
+            <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: theme.border }}>{PushBody}</View>
+            <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: theme.border }}>{FinancialBody}</View>
+            <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: theme.border }}>{AutoSmsBody}</View>
+          </Card>
           {SupportAndAccountSection}
         </View>
       )}
@@ -1385,25 +1393,25 @@ const styles = StyleSheet.create({
   collapseHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   iconBox: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   collapseBody: { marginTop: 14, paddingTop: 14, borderTopWidth: 1 },
-  ruleBox: { padding: 11, borderRadius: RADII.md, borderWidth: 1 },
+  ruleBox: { padding: 12, borderRadius: RADII.md, borderWidth: 0 },
   strengthBars: { flexDirection: 'row', gap: 5, marginBottom: 9 },
   strengthBar: { flex: 1, height: 4, borderRadius: 99 },
   ruleGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6, columnGap: 10 },
   ruleItem: { flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: '45%' },
-  diagCard: { padding: 12, borderRadius: RADII.md, borderWidth: 1, gap: 7 },
+  diagCard: { padding: 13, borderRadius: RADII.md, borderWidth: 0, gap: 7 },
   diagRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   diagKey: { fontSize: 12, fontWeight: '700' },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 11,
-    paddingVertical: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
     borderRadius: RADII.md,
     borderWidth: 1,
   },
-  rowIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  quietCard: { borderRadius: RADII.md, borderWidth: 1, padding: 12, gap: 10 },
+  rowIcon: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  quietCard: { borderRadius: RADII.md, borderWidth: 0, padding: 13, gap: 10 },
   quietHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   stepperGrid: { flexDirection: 'row', gap: 10, paddingTop: 10, borderTopWidth: 1 },
   stepperBox: { flex: 1, minWidth: 0, padding: 9, borderRadius: RADII.sm, borderWidth: 1, gap: 6 },

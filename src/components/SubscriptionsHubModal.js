@@ -33,6 +33,7 @@ import {
   InputField,
   StatTile,
 } from './ui/AppPrimitives';
+import { FinleyLogo } from './ui/FinleyLogo';
 
 const QUICK_PRESETS = [
   { name: 'Netflix', amount: '649', cycle: 'MONTHLY', category: 'Bills & Utilities', subCategory: 'Subscriptions' },
@@ -511,6 +512,7 @@ export function SubscriptionsHubModal({
               >
                 <Ionicons name="arrow-back" size={18} color={theme.text} />
               </Pressable>
+              <FinleyLogo size={26} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>
                   {activeTab === 'membership' ? 'Membership & Plans' : 'Recurring Bills & SIPs'}
@@ -1071,6 +1073,7 @@ export function SubscriptionsHubModal({
             >
               <Ionicons name="arrow-back" size={18} color={theme.text} />
             </Pressable>
+            <FinleyLogo size={28} />
             <View>
               <Text style={{ color: theme.text, fontSize: 16, fontWeight: '800' }}>
                 {gatewayWebViewOpen ? 'Payment Checkout' : 'Secure Checkout'}

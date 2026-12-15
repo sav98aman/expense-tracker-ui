@@ -104,7 +104,7 @@ export function BottomSheet({
         >
           {!isWide ? (
             <View style={styles.dragHandleWrap}>
-              <View style={[styles.dragHandle, { backgroundColor: '#CBD5E1' }]} />
+              <View style={[styles.dragHandle, { backgroundColor: theme.border }]} />
             </View>
           ) : null}
 
@@ -131,12 +131,12 @@ export function BottomSheet({
                   style={({ hovered }) => [
                     styles.closeBtn,
                     {
-                      backgroundColor: hovered ? theme.surfaceAlt : 'transparent',
+                      backgroundColor: hovered ? (theme.surfaceContainerHigh || theme.border) : theme.surfaceAlt,
                     },
                     webCursor,
                   ]}
                 >
-                  <Ionicons name="close" size={20} color={theme.textMuted} />
+                  <Ionicons name="close" size={18} color={theme.textMuted} />
                 </Pressable>
               </View>
             </View>

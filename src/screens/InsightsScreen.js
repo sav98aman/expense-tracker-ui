@@ -13,7 +13,7 @@ import { AppButton, Badge, Card, EmptyState, SectionHeader, SegmentedControl, St
 
 const LEVELS = [
   { key: 'beginner', label: 'Overview', icon: 'pie-chart-outline' },
-  { key: 'intermediate', label: 'Week & Month', icon: 'calendar-outline' },
+  { key: 'intermediate', label: 'Week & Mo', icon: 'calendar-outline' },
   { key: 'advanced', label: 'Pro AI', icon: 'flash-outline' },
 ];
 
@@ -312,7 +312,7 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
                         ? 'Balanced — trim variable leaks'
                         : 'High spend ratio — tighten budget'}
                   </Text>
-                  <View style={[styles.insetMini, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+                  <View style={[styles.insetMini, { backgroundColor: theme.surfaceAlt, borderColor: 'transparent', borderWidth: 0 }]}>
                     <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}>SURPLUS LEFT</Text>
                     <Text
                       style={{
@@ -448,7 +448,7 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
                 right={<Text style={{ fontSize: 11, fontWeight: '700', color: theme.textMuted }}>Green = Low • Red = High</Text>}
               />
 
-              <View style={[styles.dayHeadBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+              <View style={[styles.dayHeadBox, { backgroundColor: theme.surfaceAlt, borderColor: 'transparent', borderWidth: 0 }]}>
                 <View style={styles.rowBetween}>
                   <View>
                     <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted }}>
@@ -491,16 +491,16 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
                   const intensity = amt === 0 ? 0 : amt / maxHeat;
                   const bg =
                     intensity === 0
-                      ? theme.emeraldSoft
-                      : intensity > 0.5
+                      ? theme.surface
+                      : intensity > 0.55
                         ? theme.rose
-                        : intensity > 0.2
+                        : intensity > 0.25
                           ? theme.amber
                           : theme.emerald;
                   const isToday = todayDayInMonth === day;
                   const isSel = activeDay === day;
-                  const borderColor = isToday ? theme.text : (isSel ? theme.primary : 'transparent');
-                  const borderWidth = isToday || isSel ? 2.5 : 1;
+                  const borderColor = isToday ? theme.text : isSel ? theme.primary : intensity === 0 ? theme.border : 'transparent';
+                  const borderWidth = isToday || isSel ? 2 : 1;
                   return (
                     <Pressable
                       key={day}
@@ -518,7 +518,7 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
                         webCursor,
                       ]}
                     >
-                      <Text style={[styles.heatDay, { color: intensity === 0 ? theme.emerald : '#fff' }]}>{day}</Text>
+                      <Text style={[styles.heatDay, { color: intensity === 0 ? theme.textMuted : '#FFFFFF' }]}>{day}</Text>
                     </Pressable>
                   );
                 })}
@@ -581,7 +581,7 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
                 })}
               </View>
 
-              <View style={[styles.insetMini, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, width: '100%', marginTop: 14 }]}>
+              <View style={[styles.insetMini, { backgroundColor: theme.surfaceAlt, borderColor: 'transparent', borderWidth: 0, width: '100%', marginTop: 14 }]}>
                 <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted }}>{activeWeek.label}</Text>
                 <View style={[styles.rowBetween, { width: '100%', marginTop: 6, flexWrap: 'wrap', gap: 8 }]}>
                   <Text style={{ fontSize: 14, fontWeight: '800', color: theme.rose, fontVariant: ['tabular-nums'] }}>
@@ -704,7 +704,7 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
                       key={`${finding.title}-${idx}`}
                       style={[
                         styles.findingRow,
-                        { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+                        { backgroundColor: theme.surfaceAlt, borderColor: 'transparent', borderWidth: 0 },
                       ]}
                     >
                       <View style={[styles.findingDot, { backgroundColor: toneColor }]} />
@@ -799,7 +799,7 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
                           style={{
                             width: '100%',
                             height: `${pct}%`,
-                            borderRadius: 6,
+                            borderRadius: 99,
                             backgroundColor: isPeak ? theme.rose : d.amount > 0 ? theme.primary : theme.borderStrong,
                           }}
                         />
@@ -855,7 +855,7 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
               </Text>
               <View style={{ gap: 7 }}>
                 {(analytics.ticketDistribution || []).map((tier) => (
-                  <View key={tier.key} style={[styles.ticketRow, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+                  <View key={tier.key} style={[styles.ticketRow, { backgroundColor: theme.surfaceAlt, borderColor: 'transparent', borderWidth: 0 }]}>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
                         {tier.label} <Text style={{ color: theme.textMuted, fontWeight: '600' }}>({tier.range})</Text>
@@ -923,13 +923,13 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
                             style={[
                               styles.simPill,
                               {
-                                backgroundColor: sel ? theme.indigo : theme.surfaceAlt,
-                                borderColor: sel ? theme.indigo : theme.border,
+                                backgroundColor: sel ? theme.primarySoft : theme.surfaceAlt,
+                                borderColor: sel ? theme.primary : theme.border,
                               },
                               webCursor,
                             ]}
                           >
-                            <Text style={{ color: sel ? '#fff' : theme.text, fontWeight: '700', fontSize: 11.5 }}>
+                            <Text style={{ color: sel ? (theme.onPrimarySoft || theme.primary) : theme.text, fontWeight: '700', fontSize: 11.5 }}>
                               {c.category}
                             </Text>
                           </Pressable>
@@ -1062,6 +1062,6 @@ const styles = StyleSheet.create({
   telemetryHalf: { flex: 1 },
   dowRow: { flexDirection: 'row', gap: 8, marginTop: 6, alignItems: 'flex-end' },
   dowCol: { flex: 1, alignItems: 'center' },
-  dowTrack: { width: '100%', maxWidth: 26, height: 86, borderRadius: 7, justifyContent: 'flex-end', overflow: 'hidden' },
+  dowTrack: { width: '100%', maxWidth: 22, height: 86, borderRadius: 99, justifyContent: 'flex-end', overflow: 'hidden' },
   ticketRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 11, paddingVertical: 9, borderRadius: RADII.md, borderWidth: 1 },
 });

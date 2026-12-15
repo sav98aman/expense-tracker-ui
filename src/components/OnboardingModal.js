@@ -8,6 +8,7 @@ import { RADII, useResponsive, webCursor } from '../theme';
 import { useWebModalBehavior } from './BottomSheet';
 import { formatMoney } from '../utils/format';
 import { AlertBanner, AppButton, Badge, Card, InputField } from './ui/AppPrimitives';
+import { FinleyLogo } from './ui/FinleyLogo';
 
 const CURRENCY_OPTIONS = ENV_CONFIG.supportedCurrencies;
 
@@ -289,13 +290,16 @@ export function OnboardingModal({
         >
           {!isWide ? (
             <View style={{ alignItems: 'center', marginBottom: 8 }}>
-              <View style={{ width: 40, height: 5, borderRadius: 99, backgroundColor: '#CBD5E1' }} />
+              <View style={{ width: 40, height: 5, borderRadius: 99, backgroundColor: theme.border }} />
             </View>
           ) : null}
           {/* Header + Step Progress */}
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
-              <Badge label={`STEP ${step} OF 3 • QUICK SETUP`} tone="primary" theme={theme} style={{ alignSelf: 'flex-start', marginBottom: 6 }} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <FinleyLogo size={26} />
+                <Badge label={`STEP ${step} OF 3 • QUICK SETUP`} tone="primary" theme={theme} />
+              </View>
               <Text style={[styles.title, { color: theme.text }]}>
                 {step === 1
                   ? 'Set your income & currency'

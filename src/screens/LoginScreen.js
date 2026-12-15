@@ -76,72 +76,20 @@ const BG_RUPEE_ICONS = [
   { top: '91%', left: '78%', tone: 'green', size: 30, rotate: '15deg', opacity: 0.38, floatY: -6, delay: 250 },
 ];
 
-function AmbientRupeeBackdrop({ theme, symbol }) {
-  const floatAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(floatAnim, {
-          toValue: 1,
-          duration: 3200,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: false,
-        }),
-        Animated.timing(floatAnim, {
-          toValue: 0,
-          duration: 3200,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: false,
-        }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [floatAnim]);
-
+function AmbientRupeeBackdrop({ theme }) {
   return (
     <View pointerEvents="none" style={styles.bgDecorLayer}>
-      {BG_RUPEE_ICONS.map((item, idx) => {
-        const isGreen = item.tone === 'green';
-        const fg = isGreen ? theme.emerald : theme.rose;
-        const bg = isGreen ? '#ECFDF5' : '#FFF1F2';
-        const border = isGreen ? `${theme.emerald}55` : `${theme.rose}50`;
-        const translateY = floatAnim.interpolate({
-          inputRange: [0, 1],
-          outputRange: [0, item.floatY],
-        });
-
-        return (
-          <Animated.View
-            key={`bg-rupee-${idx}`}
-            style={[
-              styles.bgRupeeCoin,
-              {
-                top: item.top,
-                left: item.left,
-                width: item.size,
-                height: item.size,
-                borderRadius: item.size / 2,
-                backgroundColor: bg,
-                borderColor: border,
-                opacity: item.opacity,
-                transform: [{ translateY }, { rotate: item.rotate }],
-              },
-            ]}
-          >
-            <Text
-              style={{
-                fontSize: Math.round(item.size * 0.46),
-                fontWeight: '900',
-                color: fg,
-              }}
-            >
-              {symbol}
-            </Text>
-          </Animated.View>
-        );
-      })}
+      <View
+        style={{
+          position: 'absolute',
+          top: -90,
+          alignSelf: 'center',
+          width: 340,
+          height: 220,
+          borderRadius: 170,
+          backgroundColor: `${theme.primarySoft || '#D5FAE0'}66`,
+        }}
+      />
     </View>
   );
 }
@@ -171,6 +119,7 @@ function GoogleMark({ size = 18 }) {
 
 export function LoginScreen({ theme, onSessionLogin }) {
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
   const [isSignUp, setIsSignUp] = useState(false);
   const [name, setName] = useState('');
@@ -208,6 +157,7 @@ export function LoginScreen({ theme, onSessionLogin }) {
       return;
     }
     setError('');
+    setGoogleLoading(true);
     setLoading(true);
     try {
       const result = await signInWithGoogle(auth);
@@ -223,6 +173,7 @@ export function LoginScreen({ theme, onSessionLogin }) {
     } catch (err) {
       setError(err.message || 'Google sign-in failed. Please try again.');
     } finally {
+      setGoogleLoading(false);
       setLoading(false);
     }
   }
@@ -273,7 +224,7 @@ export function LoginScreen({ theme, onSessionLogin }) {
       style={{ flex: 1, backgroundColor: theme.bg, position: 'relative' }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <AmbientRupeeBackdrop theme={theme} symbol={currencySymbol} />
+      <AmbientRupeeBackdrop theme={theme} />
       <ScrollView
         style={{ flex: 1, backgroundColor: 'transparent', zIndex: 1 }}
         contentContainerStyle={[
@@ -347,8 +298,8 @@ export function LoginScreen({ theme, onSessionLogin }) {
             </View>
           ) : (
             <View style={styles.mobileHeader}>
-              <View style={[styles.logoHalo, { backgroundColor: theme.primarySoft }]}>
-                <FinleyLogo size={50} animated />
+              <View style={[theme.shadow, { borderRadius: 16, marginBottom: 4 }]}>
+                <FinleyLogo size={60} animated />
               </View>
               <Text style={[styles.mobileBrandTitle, { color: theme.text }]}>
                 {ENV_CONFIG.appName}
@@ -415,6 +366,15 @@ export function LoginScreen({ theme, onSessionLogin }) {
                 />
               ) : null}
 
+              {googleLoading ? (
+                <AlertBanner
+                  text="Connecting to Google... Please select your account in the chooser."
+                  tone="info"
+                  theme={theme}
+                  style={{ marginBottom: 14 }}
+                />
+              ) : null}
+
               {Platform.OS === 'web' || Platform.OS === 'android' ? (
                 <>
                   <Pressable
@@ -425,7 +385,8 @@ export function LoginScreen({ theme, onSessionLogin }) {
                       {
                         backgroundColor: theme.surface,
                         borderColor: hovered ? theme.borderStrong : theme.border,
-                        opacity: loading ? 0.6 : pressed ? 0.88 : 1,
+                        borderRadius: RADII.md,
+                        opacity: loading ? 0.65 : pressed ? 0.88 : 1,
                       },
                       theme.shadow,
                       webCursor,
@@ -433,7 +394,7 @@ export function LoginScreen({ theme, onSessionLogin }) {
                   >
                     <GoogleMark size={18} />
                     <Text style={{ fontSize: 14, fontWeight: '700', color: theme.text }}>
-                      Continue with Google
+                      {googleLoading ? 'Connecting with Google...' : 'Continue with Google'}
                     </Text>
                   </Pressable>
 

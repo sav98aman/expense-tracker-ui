@@ -4,10 +4,9 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { AreaTrendChart, SemiGauge } from '../components/Charts';
-import { FinleyLogo } from '../components/ui/FinleyLogo';
 import { buildRichAnalytics } from '../utils/analytics';
 import { isNativeSmsSupported } from '../services/smsAutoReader';
-import { formatLocalTxTimestamp, formatMoney, formatMonthLabel, getDaysInMonth, getShortMonthName } from '../utils/format';
+import { formatLocalTxTimestamp, formatMoney, getDaysInMonth, getShortMonthName } from '../utils/format';
 import { RADII, useResponsive, webCursor } from '../theme';
 import { AppButton, Badge, Card, EmptyState, SectionHeader } from '../components/ui/AppPrimitives';
 
@@ -189,65 +188,9 @@ export function HomeScreen({
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: theme.bg }]}
-      contentContainerStyle={{ paddingHorizontal: padX, paddingTop: isWide ? 20 : 12, paddingBottom: isWide ? 36 : 96 }}
+      contentContainerStyle={{ paddingHorizontal: padX, paddingTop: isWide ? 20 : 14, paddingBottom: isWide ? 36 : 96 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
     >
-      {/* Mobile Header (hidden on Desktop/Tablet where AppShell provides persistent top bar & sidebar) */}
-      {!isWide ? (
-        <View style={styles.mobileTopBar}>
-          <View style={styles.brandRow}>
-            <FinleyLogo size={34} />
-            <View>
-              <Text style={[styles.brandText, { color: theme.text }]}>Finley</Text>
-              <Text style={[styles.subText, { color: theme.textMuted }]}>Home</Text>
-            </View>
-          </View>
-
-          <View style={styles.topActions}>
-            <View style={[styles.monthPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <Pressable
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {});
-                  onChangeMonth(-1);
-                }}
-                hitSlop={8}
-              >
-                <Ionicons name="chevron-back" size={15} color={theme.text} />
-              </Pressable>
-              <Text style={[styles.monthText, { color: theme.text }]}>{formatMonthLabel(monthKey)}</Text>
-              <Pressable
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {});
-                  onChangeMonth(1);
-                }}
-                hitSlop={8}
-              >
-                <Ionicons name="chevron-forward" size={15} color={theme.text} />
-              </Pressable>
-            </View>
-
-            <Pressable
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                onToggleStealth();
-              }}
-              style={[styles.iconBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
-            >
-              <Ionicons name={stealth ? 'eye-off-outline' : 'eye-outline'} size={16} color={theme.text} />
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                onOpenGuide?.();
-              }}
-              style={[styles.iconBtn, { backgroundColor: theme.primarySoft, borderColor: theme.primary }]}
-            >
-              <Ionicons name="help-circle-outline" size={17} color={theme.primary} />
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
 
       {/* Quick Setup & Live Guided Tour Prompt when user hasn't finished initial setup */}
       {(!data.user?.quickSetupDone || Number(settings?.MonthlySalary || 0) <= 0 || activeTx.length === 0) ? (
@@ -351,7 +294,18 @@ export function HomeScreen({
 
       {/* Bento Row 1: Safe-to-Spend Hero + Spend Burn Area Chart */}
       <View style={[isDesktop ? styles.bentoRow : undefined, { gap: gridGap, marginBottom: gridGap }]}>
-        <Card theme={theme} style={isDesktop ? { flex: 1.02 } : { marginBottom: gridGap }}>
+        <Card
+          theme={theme}
+          padding={18}
+          style={[
+            {
+              backgroundColor: theme.heroSurface || '#103A2F',
+              borderColor: theme.heroBorder || '#235040',
+              borderRadius: 24,
+            },
+            isDesktop ? { flex: 1.02 } : { marginBottom: gridGap },
+          ]}
+        >
           <View style={styles.heroSplit}>
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Badge
@@ -359,14 +313,17 @@ export function HomeScreen({
                 tone="success"
                 icon="pulse"
                 theme={theme}
-                style={{ alignSelf: 'flex-start', marginBottom: 8 }}
+                style={{ alignSelf: 'flex-start', marginBottom: 8, backgroundColor: theme.brandSoft || '#D8F5E6' }}
               />
-              <Text style={[styles.heroValue, { color: theme.text }]}>
+              <Text style={[styles.heroValue, { color: theme.heroText || '#F4FCF8' }]}>
                 {formatMoney(summary.safeToSpendToday, settings, stealth)}
               </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                <Text style={{ fontSize: 12, color: theme.textMuted, fontWeight: '600' }}>
-                  {summary.daysRemaining} days remaining • Surplus {formatMoney(summary.left, settings, stealth)}
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginTop: 4 }}>
+                <Text style={{ fontSize: 12.5, color: theme.heroText || '#F4FCF8', fontWeight: '500', fontVariant: ['tabular-nums'] }}>
+                  {summary.daysRemaining} days left · Surplus{' '}
+                  <Text style={{ fontWeight: '700', color: Number(summary.left) >= 0 ? (theme.heroPositive || '#A1F0C8') : (theme.heroNegative || '#FFC1BD') }}>
+                    {formatMoney(summary.left, settings, stealth)}
+                  </Text>
                 </Text>
                 <Pressable
                   onPress={() => {
@@ -376,11 +333,11 @@ export function HomeScreen({
                   hitSlop={8}
                   style={webCursor}
                 >
-                  <Ionicons name="information-circle-outline" size={14} color={theme.textMuted} />
+                  <Ionicons name="information-circle-outline" size={14} color={theme.heroMuted || '#C6E2D7'} />
                 </Pressable>
               </View>
               {showSurplusInfo ? (
-                <Text style={{ fontSize: 11, color: theme.textSubtle, marginTop: 4, lineHeight: 15 }}>
+                <Text style={{ fontSize: 11, color: theme.heroMuted || '#C6E2D7', marginTop: 5, lineHeight: 15 }}>
                   Surplus = Income ({formatMoney(summary.salary, settings, stealth)}) − Expenses ({formatMoney(summary.totalSpent, settings, stealth)}) − Invested ({formatMoney(summary.totalInvested, settings, stealth)})
                   {analytics.totalExpenseBudget > 0 && summary.totalSpent > analytics.totalExpenseBudget
                     ? ` • Over envelope cap by ${formatMoney(summary.totalSpent - analytics.totalExpenseBudget, settings, stealth)}`
@@ -394,50 +351,60 @@ export function HomeScreen({
                 Haptics.selectionAsync().catch(() => {});
                 setShowHealthInfo((v) => !v);
               }}
-              style={webCursor}
+              style={[{ alignItems: 'center' }, webCursor]}
             >
               <SemiGauge
                 value={analytics.healthScore}
                 max={100}
-                size={112}
-                strokeWidth={10}
-                color={analytics.healthScore >= 70 ? theme.emerald : analytics.healthScore >= 45 ? theme.amber : theme.rose}
-                trackColor={theme.surfaceAlt}
+                size={104}
+                strokeWidth={9}
+                color={analytics.healthScore >= 70 ? (theme.heroPositive || '#A1F0C8') : analytics.healthScore >= 45 ? '#FCD34D' : (theme.heroNegative || '#FFC1BD')}
+                trackColor="#1E5443"
                 label={`${analytics.healthScore}`}
                 subLabel="HEALTH ⓘ"
-                textColor={theme.text}
-                mutedColor={theme.textMuted}
+                textColor={theme.heroText || '#F4FCF8'}
+                mutedColor={theme.heroMuted || '#C6E2D7'}
               />
+              <Text
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: '600',
+                  marginTop: 2,
+                  color: analytics.healthScore >= 70 ? (theme.heroPositive || '#A1F0C8') : analytics.healthScore >= 45 ? '#FCD34D' : (theme.heroNegative || '#FFC1BD'),
+                }}
+              >
+                {analytics.healthScore >= 70 ? 'Healthy' : analytics.healthScore >= 45 ? 'Balanced' : 'Needs care'}
+              </Text>
             </Pressable>
           </View>
           {showHealthInfo && analytics.healthBreakdown ? (
-            <Text style={{ fontSize: 11, color: theme.textSubtle, marginBottom: 10, lineHeight: 16 }}>
+            <Text style={{ fontSize: 11, color: theme.heroMuted || '#C6E2D7', marginBottom: 10, lineHeight: 16 }}>
               Health Score: Net Savings {analytics.healthBreakdown.savingsScore}/{analytics.healthBreakdown.savingsMax} • Budget {analytics.healthBreakdown.budgetScore}/{analytics.healthBreakdown.budgetMax} • Investing {analytics.healthBreakdown.investingScore}/{analytics.healthBreakdown.investingMax} • Tracking {analytics.healthBreakdown.trackingScore}/{analytics.healthBreakdown.trackingMax}
             </Text>
           ) : null}
 
-          <View style={[styles.insetBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+          <View style={[styles.insetBox, { backgroundColor: theme.heroPanel || '#184A3A', borderColor: 'transparent' }]}>
             <View style={styles.insetCell}>
-              <Text style={[styles.insetLabel, { color: theme.textMuted }]}>MONTHLY INCOME</Text>
-              <Text style={[styles.insetVal, { color: theme.text }]}>
+              <Text style={[styles.insetLabel, { color: theme.heroMuted || '#C6E2D7' }]}>MONTHLY INCOME</Text>
+              <Text style={[styles.insetVal, { color: theme.heroText || '#F4FCF8' }]}>
                 {formatMoney(summary.salary, settings, stealth)}
               </Text>
             </View>
             <View style={styles.insetCell}>
-              <Text style={[styles.insetLabel, { color: theme.textMuted }]}>TOTAL EXPENSES</Text>
-              <Text style={[styles.insetVal, { color: theme.rose }]}>
+              <Text style={[styles.insetLabel, { color: theme.heroMuted || '#C6E2D7' }]}>TOTAL EXPENSES</Text>
+              <Text style={[styles.insetVal, { color: theme.heroNegative || '#FFC1BD' }]}>
                 {formatMoney(summary.totalSpent, settings, stealth)} ({summary.spentPercent}%)
               </Text>
             </View>
             <View style={styles.insetCell}>
-              <Text style={[styles.insetLabel, { color: theme.textMuted }]}>INVESTED</Text>
-              <Text style={[styles.insetVal, { color: theme.emerald }]}>
+              <Text style={[styles.insetLabel, { color: theme.heroMuted || '#C6E2D7' }]}>INVESTED</Text>
+              <Text style={[styles.insetVal, { color: theme.heroPositive || '#A1F0C8' }]}>
                 {formatMoney(summary.totalInvested, settings, stealth)} ({summary.investedPercent}%)
               </Text>
             </View>
             <View style={styles.insetCell}>
-              <Text style={[styles.insetLabel, { color: theme.textMuted }]}>EOM FORECAST</Text>
-              <Text style={[styles.insetVal, { color: theme.primary }]}>
+              <Text style={[styles.insetLabel, { color: theme.heroMuted || '#C6E2D7' }]}>EOM FORECAST</Text>
+              <Text style={[styles.insetVal, { color: theme.heroPositive || '#A1F0C8' }]}>
                 {formatMoney(analytics.projectedMonthSpend, settings, stealth)}
               </Text>
             </View>
@@ -585,9 +552,9 @@ export function HomeScreen({
         })}
       </View>
 
-      {/* Quick Manage Pills: Categories & Recurring Bills */}
+      {/* Quick Manage Shortcuts: Categories & Recurring Bills */}
       {!isWide ? (
-        <View style={{ flexDirection: 'row', gap: 10, marginBottom: gridGap }}>
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: gridGap + 2 }}>
           <Pressable
             onPress={() => {
               Haptics.selectionAsync().catch(() => {});
@@ -598,22 +565,26 @@ export function HomeScreen({
                 flex: 1,
                 flexDirection: 'row',
                 alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-                paddingVertical: 9,
-                paddingHorizontal: 10,
+                justifyContent: 'space-between',
+                gap: 8,
+                paddingVertical: 11,
+                paddingHorizontal: 12,
                 borderRadius: RADII.md,
                 backgroundColor: hovered ? theme.surfaceHover : theme.surface,
                 borderWidth: 1,
                 borderColor: theme.border,
               },
+              theme.shadow,
               webCursor,
             ]}
           >
-            <Ionicons name="pricetags-outline" size={14} color={theme.indigo} />
-            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }} numberOfLines={1}>
-              Categories &amp; Channels
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 0, flex: 1 }}>
+              <Ionicons name="pricetags-outline" size={16} color={theme.primary} />
+              <Text style={{ fontSize: 12.5, fontWeight: '700', color: theme.text }} numberOfLines={1}>
+                Categories
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={15} color={theme.textMuted} />
           </Pressable>
 
           <Pressable
@@ -626,22 +597,26 @@ export function HomeScreen({
                 flex: 1,
                 flexDirection: 'row',
                 alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-                paddingVertical: 9,
-                paddingHorizontal: 10,
+                justifyContent: 'space-between',
+                gap: 8,
+                paddingVertical: 11,
+                paddingHorizontal: 12,
                 borderRadius: RADII.md,
                 backgroundColor: hovered ? theme.surfaceHover : theme.surface,
                 borderWidth: 1,
                 borderColor: theme.border,
               },
+              theme.shadow,
               webCursor,
             ]}
           >
-            <Ionicons name="repeat-outline" size={14} color={theme.emerald} />
-            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }} numberOfLines={1}>
-              Recurring ({recurringCount})
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 0, flex: 1 }}>
+              <Ionicons name="repeat-outline" size={16} color={theme.primary} />
+              <Text style={{ fontSize: 12.5, fontWeight: '700', color: theme.text }} numberOfLines={1}>
+                Recurring ({recurringCount})
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={15} color={theme.textMuted} />
           </Pressable>
         </View>
       ) : null}
@@ -695,6 +670,21 @@ export function HomeScreen({
                 const isOpen = expandedCat === c.category;
                 const catTxs = transactions.filter((t) => !t.deleted && t.category === c.category).slice(0, 4);
                 const dailyAllow = Math.max(0, Math.round(c.remaining / Math.max(1, summary.daysRemaining)));
+                const isInvCat = c.type === 'Investment';
+                const deltaLabel = isInvCat
+                  ? c.remaining >= 0
+                    ? `${formatMoney(c.remaining, settings, stealth)} to target`
+                    : `+${formatMoney(Math.abs(c.remaining), settings, stealth)} extra`
+                  : c.remaining >= 0
+                    ? `${formatMoney(c.remaining, settings, stealth)} left`
+                    : `-${formatMoney(Math.abs(c.remaining), settings, stealth)} over`;
+                const deltaColor = isInvCat
+                  ? c.remaining >= 0
+                    ? theme.textMuted
+                    : theme.emerald
+                  : c.remaining >= 0
+                    ? theme.primary
+                    : theme.rose;
 
                 return (
                   <Card
@@ -704,23 +694,24 @@ export function HomeScreen({
                     style={isWide ? { width: isDesktop ? '48.6%' : '48.5%', flexGrow: 1 } : { marginBottom: 12 }}
                   >
                     <View style={styles.catHeader}>
-                      <CategoryBadge name={c.category} icon={c.icon} size={42} iconSize={19} />
-                      <View style={{ flex: 1, marginLeft: 12 }}>
-                        <Text style={[styles.catName, { color: theme.text }]} numberOfLines={1}>
-                          {c.category}
-                        </Text>
-                        <View style={styles.catMetaRow}>
-                          <Badge label={c.type.toUpperCase()} tone="neutral" theme={theme} />
-                          <Text style={{ fontSize: 11, fontWeight: '800', color: meta.color }}>
-                            {c.percentUsed}% USED
+                      <CategoryBadge name={c.category} icon={c.icon} size={40} iconSize={18} />
+                      <View style={{ flex: 1, marginLeft: 12, minWidth: 0 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                          <Text style={[styles.catName, { color: theme.text }]} numberOfLines={1}>
+                            {c.category}
                           </Text>
+                          <Badge label={meta.label} tone={meta.tone} theme={theme} />
                         </View>
+                        <Text style={{ fontSize: 11.5, fontWeight: '600', color: theme.textMuted, marginTop: 3, fontVariant: ['tabular-nums'] }}>
+                          {c.type} · {c.percentUsed}% used
+                        </Text>
                       </View>
                       <Pressable
                         onPress={() => {
                           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
                           onOpenAdd();
                         }}
+                        accessibilityLabel={`Add ${c.category} entry`}
                         style={({ hovered }) => [
                           styles.quickAddIcon,
                           { backgroundColor: hovered ? theme.primarySoft : theme.surfaceAlt },
@@ -740,74 +731,45 @@ export function HomeScreen({
                       />
                     </View>
 
-                    <View style={[styles.insetBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, marginTop: 12 }]}>
-                      <View style={styles.insetCell}>
-                        <Text style={[styles.insetLabel, { color: theme.textMuted }]}>ACTUAL</Text>
-                        <Text style={[styles.insetVal, { color: theme.text }]}>
-                          {formatMoney(c.actual, settings, stealth)}
+                    <View style={[styles.catFooter, { borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 10 }]}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, flex: 1, paddingRight: 8 }}>
+                        <Text style={{ fontSize: 12, color: theme.text, fontVariant: ['tabular-nums'] }}>
+                          <Text style={{ fontWeight: '800' }}>{formatMoney(c.actual, settings, stealth)}</Text>
+                          <Text style={{ color: theme.textMuted }}> / {formatMoney(c.budget, settings, stealth)}</Text>
                         </Text>
+                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: deltaColor, fontVariant: ['tabular-nums'] }}>
+                          {deltaLabel}
+                        </Text>
+                        {!isInvCat ? (
+                          <Text style={{ fontSize: 11.5, fontWeight: '600', color: theme.textMuted, fontVariant: ['tabular-nums'] }}>
+                            {formatMoney(dailyAllow, settings, stealth)}/d
+                          </Text>
+                        ) : null}
                       </View>
-                      <View style={styles.insetCell}>
-                        <Text style={[styles.insetLabel, { color: theme.textMuted }]}>BUDGET</Text>
-                        <Text style={[styles.insetVal, { color: theme.text }]}>
-                          {formatMoney(c.budget, settings, stealth)}
-                        </Text>
-                      </View>
-                      <View style={styles.insetCell}>
-                        <Text style={[styles.insetLabel, { color: theme.textMuted }]}>
-                          {c.type === 'Investment'
-                            ? c.remaining >= 0
-                              ? 'TO TARGET'
-                              : 'EXTRA INVESTED'
-                            : c.remaining >= 0
-                              ? 'REMAINING'
-                              : 'OVERSPENT'}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.insetVal,
-                            {
-                              color:
-                                c.type === 'Investment'
-                                  ? c.remaining >= 0
-                                    ? theme.text
-                                    : theme.emerald
-                                  : c.remaining >= 0
-                                    ? theme.emerald
-                                    : theme.rose,
-                            },
-                          ]}
-                        >
-                          {formatMoney(Math.abs(c.remaining), settings, stealth)}
-                        </Text>
-                      </View>
-                      <View style={styles.insetCell}>
-                        <Text style={[styles.insetLabel, { color: theme.textMuted }]}>DAILY PACE</Text>
-                        <Text style={[styles.insetVal, { color: theme.text }]}>
-                          {formatMoney(dailyAllow, settings, stealth)}/d
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.catFooter}>
-                      <Badge label={meta.label} tone={meta.tone} theme={theme} />
                       <Pressable
                         onPress={() => {
                           Haptics.selectionAsync().catch(() => {});
                           setExpandedCat((prev) => (prev === c.category ? null : c.category));
                         }}
+                        hitSlop={8}
                         style={({ hovered }) => [
-                          styles.detailsBtn,
                           {
-                            backgroundColor: hovered ? theme.surfaceAlt : theme.bg,
-                            borderColor: theme.border,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 2,
+                            opacity: hovered ? 0.8 : 1,
                           },
                           webCursor,
                         ]}
                       >
-                        <Text style={[styles.detailsBtnText, { color: theme.text }]}>
-                          {isOpen ? 'Hide Entries' : `Entries (${catTxs.length})`}
+                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: theme.textMuted }}>
+                          {isOpen ? 'Hide' : `${catTxs.length} ${catTxs.length === 1 ? 'entry' : 'entries'}`}
                         </Text>
+                        <Ionicons
+                          name={isOpen ? 'chevron-down' : 'chevron-forward'}
+                          size={14}
+                          color={theme.textMuted}
+                        />
                       </Pressable>
                     </View>
 
@@ -858,7 +820,7 @@ export function HomeScreen({
             onAction={onOpenLedger}
             theme={theme}
           />
-          <Card theme={theme} padding={14}>
+          <Card theme={theme} padding={0} style={{ paddingHorizontal: 14, paddingVertical: recentTx.length === 0 ? 12 : 4 }}>
             {recentTx.length === 0 ? (
               <EmptyState
                 icon="receipt-outline"
@@ -870,7 +832,7 @@ export function HomeScreen({
                 style={{ borderWidth: 0, paddingVertical: 18 }}
               />
             ) : (
-              <View style={{ gap: 2 }}>
+              <View>
                 {recentTx.map((tx, idx) => {
                   const isInv =
                     tx.type === 'Investment' ||
@@ -952,22 +914,22 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   bentoRow: { flexDirection: 'row', alignItems: 'stretch' },
   heroSplit: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
-  heroValue: { fontSize: 31, fontWeight: '900', fontVariant: ['tabular-nums'], letterSpacing: -0.6 },
+  heroValue: { fontSize: 34, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -0.7 },
   insetBox: {
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    padding: 13,
+    borderRadius: RADII.lg,
+    borderWidth: 0,
+    padding: 14,
     flexDirection: 'row',
     flexWrap: 'wrap',
     rowGap: 12,
   },
   insetCell: { width: '50%', paddingRight: 8 },
-  insetLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+  insetLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 0.6 },
   insetVal: { fontSize: 14, fontWeight: '800', marginTop: 3, fontVariant: ['tabular-nums'] },
   filterTabBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: RADII.lg,
+    borderRadius: RADII.pill,
     borderWidth: 1,
     padding: 4,
     gap: 4,
@@ -980,7 +942,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
     paddingVertical: 8,
-    borderRadius: RADII.md,
+    borderRadius: RADII.pill,
     borderWidth: 1,
   },
   filterTabLabel: { letterSpacing: -0.1 },

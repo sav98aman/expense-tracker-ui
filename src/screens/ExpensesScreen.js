@@ -182,9 +182,9 @@ export function ExpensesScreen({
 
   return (
     <View style={[styles.container, { backgroundColor: theme.bg, paddingHorizontal: padX, paddingTop: isWide ? 20 : 12 }]}>
-      {/* Mobile Header Title */}
-      {!isWide ? (
-        <View style={styles.headerRow}>
+      {/* Unified History Summary Card */}
+      <Card theme={theme} padding={16} style={{ marginBottom: gridGap }}>
+        <View style={[styles.headerRow, { marginBottom: 12 }]}>
           <Text style={[styles.title, { color: theme.text }]}>History</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {totals.smsCount > 0 ? (
@@ -193,55 +193,45 @@ export function ExpensesScreen({
             <Badge label={`${totals.count} entries`} tone="neutral" theme={theme} />
           </View>
         </View>
-      ) : null}
 
-      {/* Top KPI Summary Strip */}
-      <View style={[styles.summaryRow, { gap: isWide ? 14 : 10, marginBottom: gridGap }]}>
-        <StatTile
-          label="FILTERED SPENT"
-          value={formatMoney(totals.spent, settings, stealth)}
-          hint={`${totals.expenseCount} expense ${totals.expenseCount === 1 ? 'record' : 'records'}`}
-          icon="arrow-up-circle-outline"
-          toneColor={theme.rose}
-          theme={theme}
-        />
-        <StatTile
-          label="INVESTED"
-          value={formatMoney(totals.invested, settings, stealth)}
-          hint={
-            totals.investCount > 0
-              ? `${totals.investCount} investment ${totals.investCount === 1 ? 'record' : 'records'}`
-              : 'Wealth allocation'
-          }
-          icon="trending-up-outline"
-          toneColor={theme.emerald}
-          theme={theme}
-        />
-        {isWide ? (
-          <StatTile
-            label="NET OUTFLOW"
-            value={formatMoney(totals.spent + totals.invested, settings, stealth)}
-            hint={
-              totals.smsCount > 0
-                ? `${totals.smsCount} auto-captured via SMS`
-                : 'Combined tracked cashflow'
-            }
-            icon="wallet-outline"
-            toneColor={theme.primary}
-            theme={theme}
-          />
-        ) : null}
-      </View>
+        <View style={[styles.summaryRow, { gap: isWide ? 14 : 10 }]}>
+          <View style={{ flex: 1, minWidth: 0, backgroundColor: theme.surfaceAlt, borderRadius: RADII.md, padding: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted, letterSpacing: 0.6 }}>FILTERED SPENT</Text>
+              <Ionicons name="arrow-up" size={14} color={theme.rose} />
+            </View>
+            <Text style={{ fontSize: 20, fontWeight: '800', color: theme.text, marginTop: 4, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+              {formatMoney(totals.spent, settings, stealth)}
+            </Text>
+            <Text style={{ fontSize: 11.5, color: theme.textMuted, marginTop: 2 }} numberOfLines={1}>
+              {totals.expenseCount} expense {totals.expenseCount === 1 ? 'record' : 'records'}
+            </Text>
+          </View>
 
-      {/* Search + Sort Bar */}
-      <View style={[isWide ? styles.toolbarWide : undefined, { gap: 10, marginBottom: 10 }]}>
+          <View style={{ flex: 1, minWidth: 0, backgroundColor: theme.surfaceAlt, borderRadius: RADII.md, padding: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted, letterSpacing: 0.6 }}>INVESTED</Text>
+              <Ionicons name="trending-up" size={14} color={theme.primary} />
+            </View>
+            <Text style={{ fontSize: 20, fontWeight: '800', color: theme.primary, marginTop: 4, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+              {formatMoney(totals.invested, settings, stealth)}
+            </Text>
+            <Text style={{ fontSize: 11.5, color: theme.textMuted, marginTop: 2 }} numberOfLines={1}>
+              {totals.investCount > 0 ? `${totals.investCount} investment ${totals.investCount === 1 ? 'record' : 'records'}` : 'Wealth allocation'}
+            </Text>
+          </View>
+        </View>
+      </Card>
+
+      {/* Search + Sort Row (Side-by-Side like Stitch 06) */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
         <InputField
-          placeholder="Search merchant, category, note, or UPI..."
+          placeholder="Search merchant, category, or UPI..."
           icon="search-outline"
           value={search}
           onChangeText={setSearch}
           theme={theme}
-          style={isWide ? { flex: 1 } : { marginBottom: 8 }}
+          style={{ flex: 1, minWidth: 0 }}
           right={
             search ? (
               <Pressable onPress={() => setSearch('')} hitSlop={8} style={webCursor}>
@@ -250,29 +240,29 @@ export function ExpensesScreen({
             ) : null
           }
         />
-        <View style={styles.sortRow}>
-          {SORT_MODES.map((m) => {
-            const active = sortBy === m.key;
-            return (
-              <Pressable
-                key={m.key}
-                onPress={() => setSortBy(m.key)}
-                style={[
-                  styles.sortChip,
-                  {
-                    backgroundColor: active ? theme.primarySoft : theme.surface,
-                    borderColor: active ? theme.primary : theme.border,
-                  },
-                  webCursor,
-                ]}
-              >
-                <Text style={{ fontSize: 12, fontWeight: active ? '800' : '600', color: active ? theme.primary : theme.textMuted }}>
-                  {m.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Pressable
+          onPress={() => {
+            const idx = SORT_MODES.findIndex((m) => m.key === sortBy);
+            setSortBy(SORT_MODES[(idx + 1) % SORT_MODES.length].key);
+          }}
+          style={({ hovered }) => [
+            styles.sortChip,
+            {
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              height: 44,
+              backgroundColor: hovered ? theme.surfaceHover : theme.surface,
+              borderColor: theme.border,
+            },
+            webCursor,
+          ]}
+        >
+          <Ionicons name="swap-vertical" size={15} color={theme.primary} />
+          <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }}>
+            {(SORT_MODES.find((m) => m.key === sortBy) || SORT_MODES[0]).label}
+          </Text>
+        </Pressable>
       </View>
 
       {/* Type & Category Filter Strips */}
@@ -335,13 +325,13 @@ export function ExpensesScreen({
                 style={[
                   styles.catPill,
                   {
-                    backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
+                    backgroundColor: active ? theme.primarySoft : theme.surface,
                     borderColor: active ? theme.primary : theme.border,
                   },
                   webCursor,
                 ]}
               >
-                <Text style={[styles.catPillText, { color: active ? theme.primary : theme.text }]}>
+                <Text style={[styles.catPillText, { color: active ? (theme.onPrimarySoft || theme.primary) : theme.textMuted }]}>
                   {c.category} ({count})
                 </Text>
               </Pressable>
@@ -626,48 +616,54 @@ export function ExpensesScreen({
           <>
             <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Sub-Category</Text>
             <View style={styles.modalChips}>
-              {(categories.find((c) => c.category === editCat)?.subcategories || []).map((sc) => (
-                <Pressable
-                  key={sc}
-                  onPress={() => setEditSubCat((prev) => (prev === sc ? '' : sc))}
-                  style={[
-                    styles.miniChip,
-                    {
-                      backgroundColor: editSubCat === sc ? theme.emerald : theme.surfaceAlt,
-                      borderColor: editSubCat === sc ? theme.emerald : theme.border,
-                    },
-                    webCursor,
-                  ]}
-                >
-                  <Text style={[styles.miniChipText, { color: editSubCat === sc ? '#fff' : theme.text }]}>
-                    {sc}
-                  </Text>
-                </Pressable>
-              ))}
+              {(categories.find((c) => c.category === editCat)?.subcategories || []).map((sc) => {
+                const active = editSubCat === sc;
+                return (
+                  <Pressable
+                    key={sc}
+                    onPress={() => setEditSubCat((prev) => (prev === sc ? '' : sc))}
+                    style={[
+                      styles.miniChip,
+                      {
+                        backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
+                        borderColor: active ? theme.primary : theme.border,
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    <Text style={[styles.miniChipText, { color: active ? (theme.onPrimarySoft || theme.primary) : theme.text }]}>
+                      {sc}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </>
         ) : null}
 
         <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Payment Type</Text>
         <View style={styles.modalChips}>
-          {(paymentMethods.length ? paymentMethods.map((p) => p.name) : ['UPI', 'Card', 'Cash', 'NetBanking']).map((pm) => (
-            <Pressable
-              key={pm}
-              onPress={() => setEditMode(pm)}
-              style={[
-                styles.miniChip,
-                {
-                  backgroundColor: editMode === pm ? theme.indigo : theme.surfaceAlt,
-                  borderColor: editMode === pm ? theme.indigo : theme.border,
-                },
-                webCursor,
-              ]}
-            >
-              <Text style={[styles.miniChipText, { color: editMode === pm ? '#fff' : theme.text }]}>
-                {pm}
-              </Text>
-            </Pressable>
-          ))}
+          {(paymentMethods.length ? paymentMethods.map((p) => p.name) : ['UPI', 'Card', 'Cash', 'NetBanking']).map((pm) => {
+            const active = editMode === pm;
+            return (
+              <Pressable
+                key={pm}
+                onPress={() => setEditMode(pm)}
+                style={[
+                  styles.miniChip,
+                  {
+                    backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
+                    borderColor: active ? theme.primary : theme.border,
+                  },
+                  webCursor,
+                ]}
+              >
+                <Text style={[styles.miniChipText, { color: active ? (theme.onPrimarySoft || theme.primary) : theme.text }]}>
+                  {pm}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
         <InputField
@@ -752,12 +748,12 @@ const styles = StyleSheet.create({
   summaryRow: { flexDirection: 'row' },
   toolbarWide: { flexDirection: 'row', alignItems: 'center' },
   sortRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  sortChip: { paddingHorizontal: 11, paddingVertical: 8, borderRadius: RADII.md, borderWidth: 1 },
-  filterBlock: { gap: 7, marginBottom: 8, flexShrink: 0 },
+  sortChip: { paddingHorizontal: 13, paddingVertical: 8, borderRadius: RADII.pill, borderWidth: 1 },
+  filterBlock: { gap: 8, marginBottom: 10, flexShrink: 0 },
   filters: { gap: 7, alignItems: 'center' },
-  pill: { paddingHorizontal: 13, paddingVertical: 7, borderRadius: 99, borderWidth: 1 },
+  pill: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: RADII.pill, borderWidth: 1 },
   pillText: { fontSize: 12, fontWeight: '700' },
-  catPill: { paddingHorizontal: 11, paddingVertical: 6, borderRadius: 8, borderWidth: 1 },
+  catPill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: RADII.pill, borderWidth: 1 },
   catPillText: { fontSize: 11, fontWeight: '700' },
   tableHeader: {
     flexDirection: 'row',

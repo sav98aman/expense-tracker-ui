@@ -28,7 +28,7 @@ function AnimatedStepPreview({ type, theme }) {
 
   if (type === 'add') {
     return (
-      <View style={[styles.demoCanvas, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      <View style={[styles.demoCanvas, { backgroundColor: theme.surfaceAlt, borderColor: 'transparent' }]}>
         <View style={styles.demoRow}>
           <View style={[styles.demoPill, { backgroundColor: theme.primarySoft }]}>
             <Ionicons name="add-circle" size={14} color={theme.primary} />
@@ -55,7 +55,7 @@ function AnimatedStepPreview({ type, theme }) {
 
   if (type === 'sms') {
     return (
-      <View style={[styles.demoCanvas, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      <View style={[styles.demoCanvas, { backgroundColor: theme.surfaceAlt, borderColor: 'transparent' }]}>
         <View style={styles.demoRow}>
           <View style={[styles.demoPill, { backgroundColor: theme.surfaceAlt }]}>
             <Ionicons name="chatbubble-ellipses" size={13} color={theme.indigo} />
@@ -83,7 +83,7 @@ function AnimatedStepPreview({ type, theme }) {
 
   if (type === 'budget') {
     return (
-      <View style={[styles.demoCanvas, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      <View style={[styles.demoCanvas, { backgroundColor: theme.surfaceAlt, borderColor: 'transparent' }]}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
           <Text style={{ fontSize: 11, fontWeight: '800', color: theme.text }}>Safe-to-Spend Today</Text>
           <Animated.Text style={{ fontSize: 11, fontWeight: '900', color: theme.emerald, opacity: highlightOpacity }}>
@@ -235,7 +235,7 @@ export function UserGuideModal({
       {steps.map((s) => (
         <View
           key={s.title}
-          style={[styles.stepCard, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+          style={[styles.stepCard, { backgroundColor: theme.surface, borderColor: theme.border }, theme.shadow]}
         >
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
             <Badge label={s.badge} tone="primary" theme={theme} />
@@ -256,7 +256,7 @@ export function UserGuideModal({
 
           <Text style={[styles.stepTitle, { color: theme.text }]}>{s.title}</Text>
 
-          <View style={[styles.navPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={[styles.navPill, { backgroundColor: theme.surfaceAlt, borderColor: 'transparent' }]}>
             <Ionicons name="navigate-outline" size={13} color={theme.emerald} />
             <Text style={{ fontSize: 11, fontWeight: '700', color: theme.text, flex: 1 }}>
               {s.nav}

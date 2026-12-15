@@ -58,6 +58,7 @@ import { GUIDE_STEPS, UserGuideModal } from './src/components/UserGuideModal';
 import { SubscriptionsHubModal } from './src/components/SubscriptionsHubModal';
 import { CategoriesAndChannelsModal } from './src/components/CategoriesAndChannelsModal';
 import { OnboardingModal } from './src/components/OnboardingModal';
+import { AppUpdateModal } from './src/components/AppUpdateModal';
 import { AppShell } from './src/components/ui/AppShell';
 import { FinleyLogo } from './src/components/ui/FinleyLogo';
 import { SplashScreen } from './src/components/ui/SplashScreen';
@@ -97,6 +98,18 @@ function getWebTabFromLocation() {
 }
 
 export default function App() {
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    if (!document.getElementById('finley-google-fonts')) {
+      const link = document.createElement('link');
+      link.id = 'finley-google-fonts';
+      link.rel = 'stylesheet';
+      link.href = 'https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap';
+      document.head.appendChild(link);
+    }
+    document.body.style.fontFamily = "'Instrument Sans', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif";
+  }, []);
+
   const [user, setUser] = useState(isFirebaseConfigured ? undefined : null);
   const [sessionUser, setSessionUser] = useState(() => getSessionUser());
   const [sessionLoaded, setSessionLoaded] = useState(Platform.OS === 'web');
@@ -121,7 +134,7 @@ export default function App() {
   const [upgradeGateNotice, setUpgradeGateNotice] = useState(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingDismissedForUid, setOnboardingDismissedForUid] = useState('');
-  const [softUpdateDismissed, setSoftUpdateDismissed] = useState(false);
+  const [dismissedUpdateVer, setDismissedUpdateVer] = useState('');
   const [startupUpdate, setStartupUpdate] = useState(null);
   const [splashReady, setSplashReady] = useState(
     () => Platform.OS === 'web' && getWebTabFromLocation() !== 'home'
@@ -822,43 +835,16 @@ export default function App() {
             onOpenGuide={() => setGuideOpen(true)}
             onSignOut={handleSignOut}
           >
-            {appUpdate?.updateRequired && appUpdate?.updateType === 'SOFT' && !softUpdateDismissed ? (
-              <View
-                style={{
-                  backgroundColor: theme.primarySoft,
-                  borderBottomWidth: 1,
-                  borderBottomColor: `${theme.primary}30`,
-                  paddingHorizontal: 16,
-                  paddingVertical: 10,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                }}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 12, fontWeight: '800', color: theme.primary }}>
-                    {appUpdate.title || 'Update Available'} (v{appUpdate.latestVersion})
-                  </Text>
-                  <Text style={{ fontSize: 11, color: theme.textMuted }} numberOfLines={1}>
-                    {appUpdate.message}
-                  </Text>
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  {appUpdate.storeUrl ? (
-                    <AppButton
-                      title="Update"
-                      size="sm"
-                      onPress={() => Linking.openURL(appUpdate.storeUrl).catch(() => {})}
-                      theme={theme}
-                    />
-                  ) : null}
-                  <Pressable onPress={() => setSoftUpdateDismissed(true)} hitSlop={8} style={webCursor}>
-                    <Ionicons name="close" size={18} color={theme.textMuted} />
-                  </Pressable>
-                </View>
-              </View>
-            ) : null}
+            <AppUpdateModal
+              visible={Boolean(
+                appUpdate?.updateRequired
+                  && appUpdate?.updateType === 'SOFT'
+                  && dismissedUpdateVer !== String(appUpdate?.latestVersion || 'dismissed')
+              )}
+              appUpdate={appUpdate}
+              onDismiss={() => setDismissedUpdateVer(String(appUpdate?.latestVersion || 'dismissed'))}
+              theme={theme}
+            />
             <View style={{ flex: 1 }}>
               {activeTourStep ? (
                 <View
@@ -1163,19 +1149,26 @@ export default function App() {
                       }}
                       style={styles.tabItem}
                     >
-                      <Ionicons
-                        name={active ? t.activeIcon : t.icon}
-                        size={20}
-                        color={active ? theme.primary : theme.textSubtle}
-                      />
-                      <Text
+                      <View
                         style={[
-                          styles.tabLabel,
-                          { color: active ? theme.primary : theme.textMuted, fontWeight: active ? '800' : '600' },
+                          styles.tabPillWrap,
+                          active && { backgroundColor: theme.brandSoft || theme.primarySoft },
                         ]}
                       >
-                        {t.label}
-                      </Text>
+                        <Ionicons
+                          name={active ? t.activeIcon : t.icon}
+                          size={20}
+                          color={active ? theme.primary : theme.textMuted}
+                        />
+                        <Text
+                          style={[
+                            styles.tabLabel,
+                            { color: active ? theme.primary : theme.textMuted, fontWeight: active ? '700' : '600' },
+                          ]}
+                        >
+                          {t.label}
+                        </Text>
+                      </View>
                     </Pressable>
                   );
                 })}
@@ -1224,11 +1217,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderTopWidth: 1,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
+    paddingTop: 6,
+    paddingBottom: Platform.OS === 'ios' ? 8 : 7,
+    paddingHorizontal: 8,
   },
-  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  tabLabel: { fontSize: 10 },
-  addWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', marginTop: -22 },
-  addCircle: { width: 52, height: 52, borderRadius: 99, alignItems: 'center', justifyContent: 'center' },
+  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 2 },
+  tabPillWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 12,
+    minWidth: 62,
+  },
+  tabLabel: { fontSize: 10.5 },
+  addWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', marginTop: -24 },
+  addCircle: {
+    width: 50,
+    height: 50,
+    borderRadius: 99,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

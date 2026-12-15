@@ -77,12 +77,13 @@ export function SectionHeader({ title, subtitle, actionLabel, onAction, theme, r
  */
 export function Badge({ label, tone = 'neutral', icon, theme, style }) {
   const map = {
-    primary: { bg: theme.primarySoft, fg: theme.primary },
-    success: { bg: theme.emeraldSoft, fg: theme.emerald },
-    warning: { bg: theme.amberSoft, fg: theme.amber },
-    danger: { bg: theme.roseSoft, fg: theme.rose },
-    indigo: { bg: theme.indigoSoft, fg: theme.indigo },
-    neutral: { bg: theme.surfaceAlt, fg: theme.textMuted },
+    primary: { bg: theme.primarySoft, fg: theme.onPrimarySoft || theme.primary, border: 'transparent' },
+    success: { bg: theme.emeraldSoft, fg: theme.onPrimarySoft || theme.emerald, border: 'transparent' },
+    warning: { bg: theme.amberSoft, fg: theme.amber, border: 'transparent' },
+    danger: { bg: theme.roseSoft, fg: theme.onRoseSoft || theme.rose, border: 'transparent' },
+    info: { bg: theme.infoSoft || theme.skySoft, fg: theme.info || theme.sky, border: 'transparent' },
+    indigo: { bg: theme.infoSoft || theme.indigoSoft, fg: theme.info || theme.indigo, border: 'transparent' },
+    neutral: { bg: theme.surfaceAlt, fg: theme.textMuted, border: theme.border },
   };
   const palette = map[tone] || map.neutral;
 
@@ -90,7 +91,7 @@ export function Badge({ label, tone = 'neutral', icon, theme, style }) {
     <View
       style={[
         styles.badge,
-        { backgroundColor: palette.bg, borderColor: `${palette.fg}28` },
+        { backgroundColor: palette.bg, borderColor: palette.border },
         style,
       ]}
     >
@@ -122,18 +123,19 @@ export function AppButton({
     primary: { bg: theme.primary, fg: '#FFFFFF', border: theme.primary },
     emerald: { bg: theme.emerald, fg: '#FFFFFF', border: theme.emerald },
     danger: { bg: theme.rose, fg: '#FFFFFF', border: theme.rose },
-    dangerSoft: { bg: theme.roseSoft, fg: theme.rose, border: `${theme.rose}35` },
-    soft: { bg: theme.primarySoft, fg: theme.primary, border: `${theme.primary}25` },
+    dangerSoft: { bg: theme.roseSoft, fg: theme.onRoseSoft || theme.rose, border: 'transparent' },
+    soft: { bg: theme.primarySoft, fg: theme.onPrimarySoft || theme.primary, border: 'transparent' },
     secondary: { bg: theme.surfaceAlt, fg: theme.text, border: theme.border },
+    outlinePrimary: { bg: theme.surfaceAlt, fg: theme.primary, border: theme.primary },
     ghost: { bg: 'transparent', fg: theme.textMuted, border: 'transparent' },
   };
   const pal = paletteMap[variant] || paletteMap.primary;
   const heightStyle =
     size === 'sm'
-      ? { paddingHorizontal: 12, paddingVertical: 8, borderRadius: RADII.sm }
+      ? { paddingHorizontal: 13, paddingVertical: 8, borderRadius: RADII.pill }
       : size === 'lg'
-        ? { paddingHorizontal: 18, paddingVertical: 15, borderRadius: RADII.lg }
-        : { paddingHorizontal: 15, paddingVertical: 11, borderRadius: RADII.md };
+        ? { paddingHorizontal: 20, paddingVertical: 14, borderRadius: RADII.md }
+        : { paddingHorizontal: 16, paddingVertical: 11, borderRadius: RADII.md };
 
   return (
     <Pressable
@@ -345,9 +347,9 @@ export function SegmentedControl({ options, value, onChange, theme, style }) {
             ) : null}
             <Text
               style={{
-                fontSize: 11.5,
-                fontWeight: active ? '800' : '600',
-                color: active ? theme.text : theme.textMuted,
+                fontSize: 12,
+                fontWeight: active ? '700' : '600',
+                color: active ? theme.primary : theme.textMuted,
               }}
               numberOfLines={1}
             >
@@ -443,14 +445,14 @@ export function ConfirmModal({
             <Ionicons
               name={destructive ? 'warning-outline' : 'help-circle-outline'}
               size={22}
-              color={destructive ? theme.rose : theme.primary}
+              color={destructive ? (theme.onRoseSoft || theme.rose) : theme.primary}
             />
           </View>
-          <Text style={{ fontSize: 17, fontWeight: '800', color: theme.text, marginTop: 12 }}>
+          <Text style={{ fontSize: 18, fontWeight: '800', color: theme.text, marginTop: 14, letterSpacing: -0.2 }}>
             {title}
           </Text>
           {message ? (
-            <Text style={{ fontSize: 13, color: theme.textMuted, marginTop: 6, lineHeight: 19 }}>
+            <Text style={{ fontSize: 13.5, color: theme.textMuted, marginTop: 6, lineHeight: 20 }}>
               {message}
             </Text>
           ) : null}
@@ -513,7 +515,7 @@ export function AlertBanner({ text, tone = 'info', onDismiss, theme, style }) {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: RADII.lg,
+    borderRadius: RADII.xl,
     borderWidth: 1,
   },
   sectionHeader: {
@@ -545,15 +547,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: RADII.pill,
     borderWidth: 1,
   },
   badgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.4,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.1,
   },
   btnBase: {
     flexDirection: 'row',
@@ -582,26 +584,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   statVal: {
-    fontSize: 22,
-    fontWeight: '900',
+    fontSize: 20,
+    fontWeight: '800',
     marginTop: 8,
     fontVariant: ['tabular-nums'],
     letterSpacing: -0.4,
   },
   statHint: {
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: 11.5,
+    fontWeight: '500',
     marginTop: 3,
   },
   inputLabel: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
     marginBottom: 6,
   },
   inputWrap: {
     flexDirection: 'row',
     borderRadius: RADII.md,
-    borderWidth: 1.5,
+    borderWidth: 1,
     paddingHorizontal: 12,
     gap: 9,
     minWidth: 0,
@@ -610,13 +612,13 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '500',
     paddingVertical: 10,
   },
   segBar: {
     flexDirection: 'row',
-    borderRadius: RADII.md,
-    borderWidth: 1,
+    borderRadius: RADII.pill,
+    borderWidth: 0,
     padding: 4,
     gap: 4,
   },
@@ -628,7 +630,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 8,
     paddingHorizontal: 8,
-    borderRadius: 9,
+    borderRadius: RADII.pill,
   },
   emptyBox: {
     borderRadius: RADII.lg,
@@ -656,12 +658,12 @@ const styles = StyleSheet.create({
     maxWidth: 400,
     borderRadius: RADII.xl,
     borderWidth: 1,
-    padding: 22,
+    padding: 24,
   },
   confirmIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: 48,
+    height: 48,
+    borderRadius: RADII.md,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -6,6 +6,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
@@ -62,6 +63,7 @@ export function AdminScreen({ theme, currentUid, settings }) {
   const [verTitle, setVerTitle] = useState('Update Available');
   const [verMsg, setVerMsg] = useState('Please update Finley for improvements and bug fixes.');
   const [verUrl, setVerUrl] = useState('');
+  const [verNotifyUsers, setVerNotifyUsers] = useState(false);
 
   const { isDesktop, isWide, padX, gridGap } = useResponsive();
 
@@ -195,7 +197,7 @@ export function AdminScreen({ theme, currentUid, settings }) {
     setError('');
     setActionMsg('');
     try {
-      await api.adminUpsertAppVersion({
+      const res = await api.adminUpsertAppVersion({
         platform: verPlatform,
         latestVersion: verLatest.trim(),
         minSupportedVersion: verMin.trim(),
@@ -204,8 +206,11 @@ export function AdminScreen({ theme, currentUid, settings }) {
         updateTitle: verTitle.trim(),
         updateMessage: verMsg.trim(),
         storeUrl: verUrl.trim(),
+        notifyUsers: verMode !== 'NONE' && verNotifyUsers,
       });
-      setActionMsg(`Updated ${verPlatform} version policy (${verMode} • ${verRollout}% rollout)`);
+      const pushNote = res?.pushedUsers > 0 ? ` • Sent push alert to ${res.pushedUsers} user(s)` : '';
+      setActionMsg(`Updated ${verPlatform} version policy (${verMode} • ${verRollout}% rollout)${pushNote}`);
+      setVerNotifyUsers(false);
       await loadOverview(page);
     } catch (err) {
       setError(err.message || 'Could not save app version policy');
@@ -667,7 +672,49 @@ export function AdminScreen({ theme, currentUid, settings }) {
 
             <InputField label="Prompt Title" value={verTitle} onChangeText={setVerTitle} theme={theme} />
             <InputField label="Prompt Message" multiline value={verMsg} onChangeText={setVerMsg} theme={theme} />
-            <InputField label="Play Store / APK Update URL" placeholder="https://..." value={verUrl} onChangeText={setVerUrl} theme={theme} />
+            <View>
+              <InputField
+                label="Direct APK Download URL (.apk) / Store Link"
+                placeholder="https://github.com/<user>/<repo>/releases/download/v1.0.5/finley.apk"
+                value={verUrl}
+                onChangeText={setVerUrl}
+                theme={theme}
+              />
+              <Text style={{ fontSize: 11, color: theme.textSubtle, marginTop: 4, lineHeight: 16 }}>
+                Direct HTTPS .apk links (e.g. GitHub Releases) download & install inside the Android app without Play Store.
+              </Text>
+            </View>
+
+            {verMode !== 'NONE' ? (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: 12,
+                  borderRadius: RADII.md,
+                  borderWidth: 1,
+                  borderColor: verNotifyUsers ? `${theme.primary}50` : theme.border,
+                  backgroundColor: verNotifyUsers ? theme.primarySoft : theme.surfaceAlt,
+                  gap: 12,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: theme.text }}>
+                    Notify Users via Push Alert
+                  </Text>
+                  <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 2 }}>
+                    Sends a push notification to active devices on older versions.
+                  </Text>
+                </View>
+                <Switch
+                  value={verNotifyUsers}
+                  onValueChange={setVerNotifyUsers}
+                  trackColor={{ false: theme.border, true: theme.primary }}
+                  thumbColor="#fff"
+                />
+              </View>
+            ) : null}
 
             <AppButton title="Publish Rollout Policy" variant="emerald" loading={savingMeta} onPress={saveRolloutPolicy} theme={theme} />
           </View>

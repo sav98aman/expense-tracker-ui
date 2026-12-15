@@ -436,6 +436,37 @@ export function AddScreen({
                 )}
               </View>
 
+              {/* Quick-add amount pills matching Figma */}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 12 }}>
+                {[100, 500, 1000, 5000].map((preset) => (
+                  <Pressable
+                    key={preset}
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setAmountStr((prev) => {
+                        const base = Number(prev) || 0;
+                        return String(Math.min(9999999, base + preset));
+                      });
+                    }}
+                    style={({ hovered }) => [
+                      {
+                        paddingHorizontal: 13,
+                        paddingVertical: 6,
+                        borderRadius: RADII.pill,
+                        backgroundColor: hovered ? theme.primarySoft : theme.surfaceAlt,
+                        borderWidth: 1,
+                        borderColor: theme.border,
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text, fontVariant: ['tabular-nums'] }}>
+                      +{currencySymbol}{preset.toLocaleString('en-IN')}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
               {isWide ? (
                 <InputField
                   placeholder='Quick Parse e.g. "240 coffee swiggy upi" (auto-fills below)'
@@ -529,13 +560,13 @@ export function AddScreen({
                         style={[
                           styles.miniChip,
                           {
-                            backgroundColor: active ? theme.emerald : theme.surfaceAlt,
-                            borderColor: active ? theme.emerald : theme.border,
+                            backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
+                            borderColor: active ? theme.primary : theme.border,
                           },
                           webCursor,
                         ]}
                       >
-                        <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#fff' : theme.textMuted }}>
+                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? (theme.onPrimarySoft || theme.primary) : theme.textMuted }}>
                           {sc}
                         </Text>
                       </Pressable>
@@ -568,13 +599,13 @@ export function AddScreen({
                       style={[
                         styles.miniChip,
                         {
-                          backgroundColor: active ? theme.indigoSoft : theme.surfaceAlt,
-                          borderColor: active ? theme.indigo : theme.border,
+                          backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
+                          borderColor: active ? theme.primary : theme.border,
                         },
                         webCursor,
                       ]}
                     >
-                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? theme.indigo : theme.textMuted }}>
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? (theme.onPrimarySoft || theme.primary) : theme.textMuted }}>
                         {m}
                       </Text>
                     </Pressable>
@@ -667,9 +698,10 @@ export function AddScreen({
                         backgroundColor: pressed
                           ? theme.primarySoft
                           : hovered
-                            ? theme.surfaceHover
+                            ? (theme.surfaceContainerHigh || theme.border)
                             : theme.surfaceAlt,
-                        borderColor: theme.border,
+                        borderColor: 'transparent',
+                        borderRadius: RADII.md,
                       },
                       webCursor,
                     ]}
