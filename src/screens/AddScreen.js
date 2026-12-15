@@ -428,7 +428,7 @@ export function AddScreen({
                     setAmountStr((prev) => (prev === '' || prev === '.' ? '0' : prev));
                   }}
                   onChangeText={handleDirectAmountChange}
-                  keyboardType={Platform.OS === 'ios' ? 'decimal-pad' : 'numeric'}
+                  keyboardType={Platform.OS === 'web' ? 'numeric' : 'decimal-pad'}
                   inputMode="decimal"
                   returnKeyType="done"
                   showSoftInputOnFocus
