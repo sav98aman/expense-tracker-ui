@@ -23,6 +23,7 @@ import { formatMoney, todayIsoDate } from '../utils/format';
 import { FINLEY_CHECKOUT_LOGO_URI, FINLEY_CHECKOUT_THEME_COLOR } from '../utils/checkoutBrand';
 import { RADII, useResponsive, webCursor } from '../theme';
 import { useWebModalBehavior } from './BottomSheet';
+import { OptionDropdown } from './OptionDropdown';
 import {
   AlertBanner,
   AppButton,
@@ -52,6 +53,8 @@ export function SubscriptionsHubModal({
   onClose,
   theme,
   data,
+  onSaveCategory,
+  onSavePaymentMethod,
   onRefreshBootstrap,
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -653,54 +656,61 @@ export function SubscriptionsHubModal({
                       })}
                     </View>
 
-                    <Text style={[styles.label, { color: theme.textMuted }]}>Category</Text>
-                    <View style={styles.chipRow}>
-                      {categories.slice(0, 8).map((cat) => {
-                        const active = recCategory === cat.category;
-                        return (
-                          <Pressable
-                            key={cat.id}
-                            onPress={() => setRecCategory(cat.category)}
-                            style={[
-                              styles.chip,
-                              {
-                                backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
-                                borderColor: active ? theme.primary : theme.border,
-                              },
-                              webCursor,
-                            ]}
-                          >
-                            <Text style={{ fontSize: 11, fontWeight: '700', color: active ? theme.primary : theme.textMuted }}>
-                              {cat.icon} {cat.category}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
+                    <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+                      <OptionDropdown
+                        inline
+                        label="Category"
+                        kind="category"
+                        value={recCategory}
+                        placeholder="Select category"
+                        options={categories.map((cat) => ({
+                          key: cat.category,
+                          label: cat.category,
+                          icon: cat.icon,
+                          badgeLabel: cat.type === 'Investment' ? 'Invest' : 'Debit',
+                          badgeTone: cat.type === 'Investment' ? 'success' : 'neutral',
+                        }))}
+                        onSelect={(val) => setRecCategory(val)}
+                        onCreateCustom={
+                          onSaveCategory
+                            ? async ({ category: catName, type: catType, subcategories: subs = [] }) => {
+                                const saved = await onSaveCategory({
+                                  category: catName,
+                                  type: catType,
+                                  subcategories: subs,
+                                });
+                                setRecCategory(saved.category);
+                                return saved.category;
+                              }
+                            : undefined
+                        }
+                        theme={theme}
+                        style={{ flex: 1.15, minWidth: 0 }}
+                      />
 
-                    <Text style={[styles.label, { color: theme.textMuted }]}>Payment Mode</Text>
-                    <View style={styles.chipRow}>
-                      {(paymentMethods.length ? paymentMethods.map((p) => p.name) : ['UPI', 'Card', 'NetBanking']).map((pm) => {
-                        const active = recPaymentMode === pm;
-                        return (
-                          <Pressable
-                            key={pm}
-                            onPress={() => setRecPaymentMode(pm)}
-                            style={[
-                              styles.chip,
-                              {
-                                backgroundColor: active ? theme.emeraldSoft : theme.surfaceAlt,
-                                borderColor: active ? theme.emerald : theme.border,
-                              },
-                              webCursor,
-                            ]}
-                          >
-                            <Text style={{ fontSize: 11, fontWeight: '800', color: active ? theme.emerald : theme.textMuted }}>
-                              {pm}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
+                      <OptionDropdown
+                        inline
+                        label="Payment Mode"
+                        kind="payment"
+                        value={recPaymentMode}
+                        placeholder="Select mode"
+                        options={(paymentMethods.length ? paymentMethods.map((p) => p.name) : ['UPI', 'Card', 'NetBanking']).map((pm) => ({
+                          key: pm,
+                          label: pm,
+                        }))}
+                        onSelect={(val) => setRecPaymentMode(val)}
+                        onCreateCustom={
+                          onSavePaymentMethod
+                            ? async ({ name }) => {
+                                const saved = await onSavePaymentMethod({ name });
+                                setRecPaymentMode(saved.name);
+                                return saved.name;
+                              }
+                            : undefined
+                        }
+                        theme={theme}
+                        style={{ flex: 1, minWidth: 0 }}
+                      />
                     </View>
 
                     <Pressable

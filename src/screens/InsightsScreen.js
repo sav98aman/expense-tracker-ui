@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { DonutChart, MonthComparisonChart, SemiGauge } from '../components/Charts';
+import { ReportAnalyticsView } from '../components/ReportAnalyticsView';
 import { ReportExportModal } from '../components/ReportExportModal';
 import { api } from '../services/api';
 import { CHART_PALETTE, RADII, useResponsive, webCursor } from '../theme';
@@ -15,6 +16,7 @@ const LEVELS = [
   { key: 'beginner', label: 'Overview', icon: 'pie-chart-outline' },
   { key: 'intermediate', label: 'Week & Mo', icon: 'calendar-outline' },
   { key: 'advanced', label: 'Pro AI', icon: 'flash-outline' },
+  { key: 'report', label: 'Report', icon: 'document-text-outline' },
 ];
 
 export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, onOpenMembership }) {
@@ -214,7 +216,7 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
               setLevel(val);
             }}
             theme={theme}
-            style={{ width: 420 }}
+            style={{ width: 500 }}
           />
         )}
 
@@ -1012,6 +1014,17 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
         );
       })()}
 
+      {level === 'report' && (
+        <ReportAnalyticsView
+          theme={theme}
+          monthKey={monthKey}
+          settings={settings}
+          stealth={stealth}
+          subscription={fullData?.subscription}
+          onOpenMembership={onOpenMembership}
+        />
+      )}
+
       <ReportExportModal
         visible={exportOpen}
         onClose={() => setExportOpen(false)}
@@ -1021,6 +1034,10 @@ export function InsightsScreen({ theme, monthKey, settings, stealth, fullData, o
         stealth={stealth}
         subscription={fullData?.subscription}
         onOpenMembership={onOpenMembership}
+        onOpenLiveReport={() => {
+          setExportOpen(false);
+          setLevel('report');
+        }}
       />
     </ScrollView>
   );

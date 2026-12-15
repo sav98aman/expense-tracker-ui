@@ -254,7 +254,7 @@ export function LoginScreen({ theme, onSessionLogin }) {
                 Know exactly what&apos;s safe to spend today.
               </Text>
               <Text style={[styles.heroSubDesktop, { color: theme.textMuted }]}>
-                Track daily expenses, categorize automatically, and stay on top of bills across Android and Web.
+                Track daily expenses, categorize automatically, and stay on top of bills across Android, iOS, Tablet &amp; Web.
               </Text>
 
               <View style={styles.propList}>

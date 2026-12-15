@@ -258,6 +258,7 @@ export function AreaTrendChart({
   const [selectedIdx, setSelectedIdx] = useState(fallbackIdx);
   const [showTooltip, setShowTooltip] = useState(false);
   const [chartMode, setChartMode] = useState('all'); // 'all' | 'total' | 'daily'
+  const [containerW, setContainerW] = useState(0);
   React.useEffect(() => {
     setSelectedIdx(fallbackIdx);
     setShowTooltip(false);
@@ -275,8 +276,8 @@ export function AreaTrendChart({
         : null
       : secondaryKey;
 
-  const width = 420;
-  const height = 192;
+  const width = containerW > 120 ? containerW : 420;
+  const height = 198;
   const padLeft = showYAxis ? 46 : 20;
   const padRight = 22;
   const padTop = 18;
@@ -382,11 +383,10 @@ export function AreaTrendChart({
   const overallBreached = latestDefinedPt ? isPointBreached(latestDefinedPt.idx) : false;
   const totalLegendColor = overallBreached && breachColor ? breachColor : primaryColor;
   const denseSeries = data.length > 14;
-  const activeRatioX = (activeX / width) * 100;
-  const alignTooltipRight = activeRatioX > 56;
-  const tooltipPosStyle = alignTooltipRight
-    ? { right: `${Math.max(4, Math.min(48, 100 - activeRatioX + 2))}%` }
-    : { left: `${Math.max(4, Math.min(48, activeRatioX + 2))}%` };
+  const preferLeftSide = activeX > padLeft + plotW * 0.58;
+  const tooltipPosStyle = preferLeftSide
+    ? { right: Math.max(padRight + 6, Math.min(width - padLeft - 140, width - activeX + 10)) }
+    : { left: Math.max(padLeft + 8, Math.min(width - padRight - 150, activeX + 10)) };
 
   return (
     <View>
@@ -429,8 +429,17 @@ export function AreaTrendChart({
         </View>
       ) : null}
 
-      <View style={{ position: 'relative' }} onMouseLeave={() => setShowTooltip(false)}>
-        <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
+      <View
+        style={{ position: 'relative', width: '100%' }}
+        onLayout={(e) => {
+          const w = Math.round(e.nativeEvent.layout.width);
+          if (w > 120 && Math.abs(w - containerW) > 1) {
+            setContainerW(w);
+          }
+        }}
+        onMouseLeave={() => setShowTooltip(false)}
+      >
+        <Svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
         <Defs>
           <LinearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0%" stopColor={totalLegendColor} stopOpacity="0.22" />
@@ -604,14 +613,14 @@ export function AreaTrendChart({
       {/* Native Pressable hit columns overlaid cleanly (avoids SVG responder warnings on React 19 Web) */}
       <View
         pointerEvents="box-none"
-        style={[
-          StyleSheet.absoluteFillObject,
-          {
-            flexDirection: 'row',
-            paddingLeft: showYAxis ? '10%' : '4.5%',
-            paddingRight: '5%',
-          },
-        ]}
+        style={{
+          position: 'absolute',
+          top: 0,
+          bottom: 0,
+          left: padLeft,
+          right: padRight,
+          flexDirection: 'row',
+        }}
       >
         {p1All.map((pt) => (
           <Pressable

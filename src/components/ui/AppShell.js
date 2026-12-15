@@ -29,18 +29,25 @@ export function AppShell({
   onToggleStealth,
   refreshing,
   onRefresh,
+  lastSyncedAt,
   onOpenSubscriptions,
   onOpenCategoriesModal,
   onOpenGuide,
   onSignOut,
   children,
 }) {
-  const { isDesktop, isTablet } = useResponsive();
+  const { isSmallMobile, isDesktop, isTablet } = useResponsive();
   const useSidebar = isDesktop || isTablet;
   const compactSidebar = isTablet;
   const pageMeta = PAGE_TITLES[tab] || PAGE_TITLES.home;
   const isPro = Boolean(subscription?.isPro);
   const displayName = dbUser?.displayName || user?.displayName || user?.email?.split('@')[0] || 'Account';
+  const syncedText = refreshing
+    ? 'Syncing...'
+    : lastSyncedAt
+      ? `Synced ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : 'Live Sync';
+  const mobileBtnDim = isSmallMobile ? 30 : 34;
 
   if (!useSidebar) {
     return (
@@ -64,11 +71,16 @@ export function AppShell({
             </View>
           </View>
 
-          <View style={styles.mobileTopActions}>
+          <View style={[styles.mobileTopActions, isSmallMobile && { gap: 4 }]}>
             <View
               style={[
                 styles.mobileMonthPill,
-                { backgroundColor: theme.surface, borderColor: theme.border },
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.border,
+                  height: mobileBtnDim,
+                  paddingHorizontal: isSmallMobile ? 6 : 8,
+                },
               ]}
             >
               <Pressable
@@ -84,11 +96,11 @@ export function AppShell({
               </Pressable>
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: isSmallMobile ? 11 : 12,
                   fontWeight: '700',
                   color: theme.text,
                   fontVariant: ['tabular-nums'],
-                  minWidth: 56,
+                  minWidth: isSmallMobile ? 48 : 56,
                   textAlign: 'center',
                 }}
                 numberOfLines={1}
@@ -111,12 +123,38 @@ export function AppShell({
             <Pressable
               onPress={() => {
                 Haptics.selectionAsync().catch(() => {});
+                onRefresh?.();
+              }}
+              accessibilityLabel="Sync data across devices"
+              style={({ hovered }) => [
+                styles.mobileCircleBtn,
+                {
+                  width: mobileBtnDim,
+                  height: mobileBtnDim,
+                  backgroundColor: hovered ? theme.surfaceAlt : theme.surface,
+                  borderColor: theme.border,
+                },
+                webCursor,
+              ]}
+            >
+              <Ionicons
+                name={refreshing ? 'sync' : 'refresh-outline'}
+                size={isSmallMobile ? 15 : 16}
+                color={refreshing ? theme.primary : theme.textMuted}
+              />
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
                 onToggleStealth?.();
               }}
               accessibilityLabel="Hide amounts"
               style={({ hovered }) => [
                 styles.mobileCircleBtn,
                 {
+                  width: mobileBtnDim,
+                  height: mobileBtnDim,
                   backgroundColor: stealth ? theme.primarySoft : hovered ? theme.surfaceAlt : theme.surface,
                   borderColor: stealth ? theme.primary : theme.border,
                 },
@@ -125,7 +163,7 @@ export function AppShell({
             >
               <Ionicons
                 name={stealth ? 'eye-off-outline' : 'eye-outline'}
-                size={17}
+                size={isSmallMobile ? 15 : 17}
                 color={stealth ? theme.primary : theme.textMuted}
               />
             </Pressable>
@@ -139,13 +177,15 @@ export function AppShell({
               style={({ hovered }) => [
                 styles.mobileCircleBtn,
                 {
+                  width: mobileBtnDim,
+                  height: mobileBtnDim,
                   backgroundColor: hovered ? theme.primarySoft : theme.surface,
                   borderColor: theme.primary,
                 },
                 webCursor,
               ]}
             >
-              <Ionicons name="help" size={17} color={theme.primary} />
+              <Ionicons name="help" size={isSmallMobile ? 15 : 17} color={theme.primary} />
             </Pressable>
           </View>
         </View>
@@ -205,6 +245,7 @@ export function AppShell({
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
               onSelectTab('add');
             }}
+            accessibilityLabel="New Transaction"
             style={({ pressed, hovered }) => [
               styles.primaryCta,
               {
@@ -240,6 +281,7 @@ export function AppShell({
                     Haptics.selectionAsync().catch(() => {});
                     onSelectTab(t.key);
                   }}
+                  accessibilityLabel={t.label}
                   style={({ hovered }) => [
                     styles.navItem,
                     compactSidebar && { justifyContent: 'center', paddingHorizontal: 0 },
@@ -286,6 +328,7 @@ export function AppShell({
 
           <Pressable
             onPress={() => onOpenCategoriesModal?.()}
+            accessibilityLabel="Categories and Channels"
             style={({ hovered }) => [
               styles.navItem,
               compactSidebar && { justifyContent: 'center', paddingHorizontal: 0 },
@@ -303,6 +346,7 @@ export function AppShell({
 
           <Pressable
             onPress={() => onOpenSubscriptions?.('recurring')}
+            accessibilityLabel="Recurring and Bills"
             style={({ hovered }) => [
               styles.navItem,
               compactSidebar && { justifyContent: 'center', paddingHorizontal: 0 },
@@ -320,6 +364,7 @@ export function AppShell({
 
           <Pressable
             onPress={() => onOpenSubscriptions?.('membership')}
+            accessibilityLabel={isPro ? 'Pro Membership' : 'Upgrade to Pro'}
             style={({ hovered }) => [
               styles.navItem,
               compactSidebar && { justifyContent: 'center', paddingHorizontal: 0 },
@@ -337,6 +382,7 @@ export function AppShell({
 
           <Pressable
             onPress={onOpenGuide}
+            accessibilityLabel="User Guide"
             style={({ hovered }) => [
               styles.navItem,
               compactSidebar && { justifyContent: 'center', paddingHorizontal: 0 },
@@ -385,7 +431,19 @@ export function AppShell({
             ) : null}
           </Pressable>
 
-          {!compactSidebar ? (
+          {compactSidebar ? (
+            <Pressable
+              onPress={onSignOut}
+              accessibilityLabel="Sign Out"
+              style={({ hovered }) => [
+                styles.signOutBtn,
+                { backgroundColor: hovered ? theme.roseSoft : theme.surfaceAlt },
+                webCursor,
+              ]}
+            >
+              <Ionicons name="log-out-outline" size={16} color={theme.rose} />
+            </Pressable>
+          ) : (
             <Pressable
               onPress={onSignOut}
               style={({ hovered }) => [
@@ -397,7 +455,7 @@ export function AppShell({
               <Ionicons name="log-out-outline" size={15} color={theme.rose} />
               <Text style={{ fontSize: 12, fontWeight: '700', color: theme.rose }}>Sign Out</Text>
             </Pressable>
-          ) : null}
+          )}
         </View>
       </View>
 
@@ -406,7 +464,11 @@ export function AppShell({
         <View
           style={[
             styles.topHeader,
-            { backgroundColor: theme.surface, borderBottomColor: theme.border },
+            {
+              backgroundColor: theme.surface,
+              borderBottomColor: theme.border,
+              paddingHorizontal: compactSidebar ? 16 : 24,
+            },
           ]}
         >
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -418,8 +480,27 @@ export function AppShell({
             </Text>
           </View>
 
-          {/* Month Switcher + Quick Toolbar */}
+          {/* Month Switcher + Live Sync + Quick Toolbar */}
           <View style={styles.topTools}>
+            {!compactSidebar ? (
+              <Pressable
+                onPress={onRefresh}
+                style={({ hovered }) => [
+                  styles.syncPill,
+                  {
+                    backgroundColor: hovered ? theme.surfaceHover : theme.emeraldSoft,
+                    borderColor: `${theme.emerald}28`,
+                  },
+                  webCursor,
+                ]}
+              >
+                <View style={[styles.syncDot, { backgroundColor: refreshing ? theme.amber : theme.emerald }]} />
+                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.emerald }} numberOfLines={1}>
+                  {syncedText}
+                </Text>
+              </Pressable>
+            ) : null}
+
             <View
               style={[
                 styles.monthControl,
@@ -655,6 +736,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 0,
+  },
+  syncPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 11,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
+  syncDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 99,
   },
   monthControl: {
     flexDirection: 'row',
@@ -681,5 +777,6 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     maxWidth: 1280,
+    minWidth: 0,
   },
 });

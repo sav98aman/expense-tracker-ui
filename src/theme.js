@@ -108,17 +108,21 @@ export const CHART_PALETTE = [
 
 export function useResponsive() {
   const { width, height } = useWindowDimensions();
+  const isSmallMobile = width < 380;
   const isDesktop = width >= 1024;
+  const isLargeDesktop = width >= 1400;
   const isTablet = width >= 720 && width < 1024;
   const isMobile = width < 720;
   return {
     width,
     height,
+    isSmallMobile,
     isDesktop,
+    isLargeDesktop,
     isTablet,
     isMobile,
     isWide: isDesktop || isTablet,
-    padX: isDesktop ? 28 : isTablet ? 20 : 14,
+    padX: isDesktop ? 28 : isTablet ? 20 : isSmallMobile ? 12 : 14,
     gridGap: isDesktop ? 16 : 12,
   };
 }

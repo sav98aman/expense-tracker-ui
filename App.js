@@ -112,7 +112,8 @@ export default function App() {
 
   const [user, setUser] = useState(isFirebaseConfigured ? undefined : null);
   const [sessionUser, setSessionUser] = useState(() => getSessionUser());
-  const [sessionLoaded, setSessionLoaded] = useState(Platform.OS === 'web');
+  const [sessionLoaded, setSessionLoaded] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const [tab, setTab] = useState(() => (Platform.OS === 'web' ? getWebTabFromLocation() : 'home'));
   const tabHistoryRef = useRef([]);
   const [monthKey, setMonthKey] = useState(() => todayIsoDate().slice(0, 7));
@@ -141,6 +142,7 @@ export default function App() {
   );
   const [pushStatus, setPushStatus] = useState(null);
   const syncedUidRef = useRef('');
+  const syncInFlightRef = useRef(false);
   const seenSmsIdsRef = useRef(new Set());
   const scanningRef = useRef(false);
   const dataRef = useRef(data);
@@ -287,7 +289,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (Platform.OS === 'web') return;
     hydrateSession()
       .then((s) => {
         if (s?.user) setSessionUser(s.user);
@@ -325,6 +326,7 @@ export default function App() {
       }
       const res = await api.bootstrap(targetMonth);
       setData(res);
+      setLastSyncedAt(Date.now());
       return res;
     } catch (err) {
       if (err?.code === 'PLAN_UPGRADE_REQUIRED') {
@@ -369,10 +371,76 @@ export default function App() {
     [monthKey]
   );
 
+  const silentSyncBootstrap = useCallback(async () => {
+    if (!dataRef.current || syncInFlightRef.current || (!auth?.currentUser && !getSessionUser())) return;
+    syncInFlightRef.current = true;
+    try {
+      const res = await api.bootstrap(monthKey);
+      if (res) {
+        setData(res);
+        setLastSyncedAt(Date.now());
+      }
+    } catch {
+      // Best-effort background sync; keep current UI state intact.
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, [monthKey]);
+
   useEffect(() => {
     if (activeUser) loadBootstrap(monthKey);
-    else setData(null);
+    else {
+      setData(null);
+      setLastSyncedAt(null);
+    }
   }, [activeUser, monthKey, loadBootstrap]);
+
+  useEffect(() => {
+    if (!activeUser) return undefined;
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        silentSyncBootstrap();
+      }
+    });
+
+    let cleanupWeb = () => {};
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const onFocus = () => silentSyncBootstrap();
+      const onVisibility = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          silentSyncBootstrap();
+        }
+      };
+      window.addEventListener('focus', onFocus);
+      window.addEventListener('online', onFocus);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', onVisibility);
+      }
+      cleanupWeb = () => {
+        window.removeEventListener('focus', onFocus);
+        window.removeEventListener('online', onFocus);
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', onVisibility);
+        }
+      };
+    }
+
+    const timer = setInterval(() => {
+      if (Platform.OS === 'web' && typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      if (AppState.currentState && AppState.currentState !== 'active' && Platform.OS !== 'web') {
+        return;
+      }
+      silentSyncBootstrap();
+    }, 45000);
+
+    return () => {
+      appSub.remove();
+      cleanupWeb();
+      clearInterval(timer);
+    };
+  }, [activeUser, silentSyncBootstrap]);
 
   const role = data?.user?.role || 'user';
   const isAdmin = role === 'admin';
@@ -827,6 +895,7 @@ export default function App() {
             onToggleStealth={() => setStealth((s) => !s)}
             refreshing={loading}
             onRefresh={() => loadBootstrap(monthKey)}
+            lastSyncedAt={lastSyncedAt}
             onOpenSubscriptions={(tabName = 'recurring') => {
               setUpgradeGateNotice(null);
               setSubsModalTab(tabName);
@@ -946,6 +1015,7 @@ export default function App() {
                   onUpdate={handleUpdate}
                   onDelete={handleDelete}
                   onSaveCategory={handleSaveCategory}
+                  onSavePaymentMethod={handleSavePaymentMethod}
                 />
               )}
               {tab === 'add' && (
@@ -1035,6 +1105,8 @@ export default function App() {
               }}
               theme={theme}
               data={data}
+              onSaveCategory={handleSaveCategory}
+              onSavePaymentMethod={handleSavePaymentMethod}
               onRefreshBootstrap={async () => {
                 const pending = upgradeGateNotice?.pendingMonthKey;
                 const refreshed = await loadBootstrap(monthKey);
@@ -1152,18 +1224,24 @@ export default function App() {
                       <View
                         style={[
                           styles.tabPillWrap,
+                          { paddingHorizontal: tabs.length > 5 ? 6 : 12 },
                           active && { backgroundColor: theme.brandSoft || theme.primarySoft },
                         ]}
                       >
                         <Ionicons
                           name={active ? t.activeIcon : t.icon}
-                          size={20}
+                          size={tabs.length > 5 ? 19 : 20}
                           color={active ? theme.primary : theme.textMuted}
                         />
                         <Text
+                          numberOfLines={1}
                           style={[
                             styles.tabLabel,
-                            { color: active ? theme.primary : theme.textMuted, fontWeight: active ? '700' : '600' },
+                            {
+                              fontSize: tabs.length > 5 ? 9.5 : 10.5,
+                              color: active ? theme.primary : theme.textMuted,
+                              fontWeight: active ? '700' : '600',
+                            },
                           ]}
                         >
                           {t.label}
@@ -1226,10 +1304,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 12,
-    minWidth: 62,
+    minWidth: 0,
   },
   tabLabel: { fontSize: 10.5 },
   addWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', marginTop: -24 },

@@ -3,7 +3,8 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fr
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { BottomSheet } from '../components/BottomSheet';
-import { CategoryBadge } from '../components/CategoryBadge';
+import { OptionDropdown } from '../components/OptionDropdown';
+import { buildSubCategoryOptions } from '../utils/categoryHelpers';
 import { buildOccurredAtIso, generateUuid, getClientTimeZone, getCurrencySymbol, todayIsoDate } from '../utils/format';
 import { ENV_CONFIG } from '../config/env';
 import { parseQuickEntry } from '../utils/nlParser';
@@ -53,14 +54,6 @@ export function AddScreen({
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState({ type: '', text: '' });
 
-  // Custom Category / Sub-category / Payment Type modal state
-  const [customModal, setCustomModal] = useState(''); // 'category' | 'subcategory' | 'payment' | ''
-  const [newCatName, setNewCatName] = useState('');
-  const [newCatType, setNewCatType] = useState('Expense');
-  const [newCatSubs, setNewCatSubs] = useState('');
-  const [newSubName, setNewSubName] = useState('');
-  const [newPmName, setNewPmName] = useState('');
-
   const { isDesktop, isWide, padX, gridGap } = useResponsive();
 
   const currencySymbol = getCurrencySymbol(settings?.Currency);
@@ -79,8 +72,8 @@ export function AddScreen({
   const activeEntryRecordType = selectedCatObj?.type === 'Investment' ? 'Investment' : 'Expense';
   const isInvestmentEntry = activeEntryRecordType === 'Investment';
 
-  const subCategories = useMemo(
-    () => (Array.isArray(selectedCatObj?.subcategories) ? selectedCatObj.subcategories : []),
+  const subCategoryOptions = useMemo(
+    () => buildSubCategoryOptions(selectedCatObj),
     [selectedCatObj]
   );
 
@@ -174,66 +167,36 @@ export function AddScreen({
     }
   }
 
-  async function handleCreateCategory() {
-    const clean = newCatName.trim();
-    if (!clean || !onSaveCategory) return;
-    setSaving(true);
-    try {
-      const subs = newCatSubs
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const saved = await onSaveCategory({
-        category: clean,
-        type: newCatType,
-        subcategories: subs,
-      });
-      setCategory(saved.category);
-      setSubCategory(subs[0] || '');
-      setNewCatName('');
-      setNewCatSubs('');
-      setCustomModal('');
-    } catch (err) {
-      showNotice('error', err.message || 'Could not create category');
-    } finally {
-      setSaving(false);
-    }
+  async function handleCreateCategoryCustom({ category: catName, type: catType, subcategories: subs = [] }) {
+    if (!onSaveCategory) throw new Error('Category saving unavailable');
+    const saved = await onSaveCategory({
+      category: catName,
+      type: catType || (entryType === 'Investment' ? 'Investment' : 'Expense'),
+      subcategories: subs,
+    });
+    setCategory(saved.category);
+    setSubCategory(subs[0] || '');
+    return saved.category;
   }
 
-  async function handleCreateSubCategory() {
-    const clean = newSubName.trim();
-    if (!clean || !selectedCatObj || !onSaveCategory) return;
-    setSaving(true);
-    try {
-      const updatedSubs = Array.from(new Set([...(selectedCatObj.subcategories || []), clean]));
-      await onSaveCategory({
-        ...selectedCatObj,
-        subcategories: updatedSubs,
-      });
-      setSubCategory(clean);
-      setNewSubName('');
-      setCustomModal('');
-    } catch (err) {
-      showNotice('error', err.message || 'Could not add sub-category');
-    } finally {
-      setSaving(false);
-    }
+  async function handleCreateSubCategoryCustom({ name, names }) {
+    if (!selectedCatObj || !onSaveCategory) throw new Error('Select a category first');
+    const toAdd = Array.isArray(names) && names.length ? names : [name];
+    const updatedSubs = Array.from(new Set([...(selectedCatObj.subcategories || []), ...toAdd].filter(Boolean)));
+    await onSaveCategory({
+      ...selectedCatObj,
+      subcategories: updatedSubs,
+    });
+    const selectedName = toAdd[0] || name;
+    setSubCategory(selectedName);
+    return selectedName;
   }
 
-  async function handleCreatePaymentMethod() {
-    const clean = newPmName.trim();
-    if (!clean || !onSavePaymentMethod) return;
-    setSaving(true);
-    try {
-      const saved = await onSavePaymentMethod({ name: clean });
-      setPaymentMode(saved.name);
-      setNewPmName('');
-      setCustomModal('');
-    } catch (err) {
-      showNotice('error', err.message || 'Could not add payment type');
-    } finally {
-      setSaving(false);
-    }
+  async function handleCreatePaymentCustom({ name }) {
+    if (!onSavePaymentMethod) throw new Error('Payment method saving unavailable');
+    const saved = await onSavePaymentMethod({ name });
+    setPaymentMode(saved.name);
+    return saved.name;
   }
 
   const parsedSmsList = useMemo(() => {
@@ -301,8 +264,8 @@ export function AddScreen({
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: padX,
-          paddingTop: isWide ? 20 : 10,
-          paddingBottom: 28,
+          paddingTop: isWide ? 20 : 8,
+          paddingBottom: isWide ? 28 : 16,
         }}
         keyboardShouldPersistTaps="handled"
       >
@@ -313,7 +276,7 @@ export function AddScreen({
             {
               flexDirection: isWide ? 'row' : 'column',
               alignItems: isWide ? 'center' : 'stretch',
-              marginBottom: gridGap,
+              marginBottom: isWide ? gridGap : 8,
             },
           ]}
         >
@@ -381,16 +344,16 @@ export function AddScreen({
         {/* Responsive Workspace Grid: Two-Column on Wide/Desktop, Single-Column Keypad on Mobile */}
         <View style={[isWide ? styles.wideGrid : undefined, { gap: gridGap }]}>
           {/* LEFT COLUMN: Amount Display + Categories + Subcategories + Payment & Mood */}
-          <View style={isWide ? { flex: 1.15, gap: gridGap } : { gap: 10 }}>
-            <Card theme={theme} padding={isWide ? 22 : 16}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
+          <View style={isWide ? { flex: 1.15, gap: gridGap } : { gap: 8 }}>
+            <Card theme={theme} padding={isWide ? 20 : 12}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: isWide ? 8 : 4, flexWrap: 'wrap', gap: 5 }}>
                 <Badge
                   label={isInvestmentEntry ? 'INVESTMENT • SIP / ASSET (+)' : 'DEBIT • EXPENSE OUTFLOW (-)'}
                   tone={isInvestmentEntry ? 'success' : 'danger'}
                   icon={isInvestmentEntry ? 'trending-up-outline' : 'arrow-up-circle-outline'}
                   theme={theme}
                 />
-                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                <View style={{ flexDirection: 'row', gap: 5, flexWrap: 'wrap' }}>
                   <Badge
                     label={`${category}${subCategory ? ` › ${subCategory}` : ''}`}
                     tone="primary"
@@ -409,11 +372,15 @@ export function AddScreen({
 
               <Pressable
                 onPress={() => amountInputRef.current?.focus()}
-                style={styles.amountHero}
+                style={[styles.amountHero, !isWide && { paddingVertical: 4 }]}
               >
                 <Text
                   numberOfLines={1}
-                  style={[styles.currency, { color: isInvestmentEntry ? theme.emerald : theme.rose }]}
+                  style={[
+                    styles.currency,
+                    !isWide && { fontSize: 26 },
+                    { color: isInvestmentEntry ? theme.emerald : theme.rose },
+                  ]}
                 >
                   {isInvestmentEntry ? `+${currencySymbol}` : `-${currencySymbol}`}
                 </Text>
@@ -437,9 +404,10 @@ export function AddScreen({
                   accessibilityLabel="Transaction amount"
                   style={[
                     styles.amountDigits,
+                    !isWide && { fontSize: 38 },
                     {
                       color: theme.text,
-                      width: Math.max(38, Math.min(220, ((amountFocused && amountStr === '0' ? '0' : amountStr).length || 1) * 28 + 10)),
+                      width: Math.max(38, Math.min(220, ((amountFocused && amountStr === '0' ? '0' : amountStr).length || 1) * (isWide ? 28 : 24) + 10)),
                       maxWidth: '72%',
                       textAlign: 'left',
                       paddingVertical: 0,
@@ -451,7 +419,7 @@ export function AddScreen({
               </Pressable>
 
               {/* Quick-add amount pills matching Figma */}
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 12 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 7, marginTop: isWide ? 10 : 6 }}>
                 {[100, 500, 1000, 5000].map((preset) => (
                   <Pressable
                     key={preset}
@@ -493,138 +461,65 @@ export function AddScreen({
               ) : null}
             </Card>
 
-            {/* Category Picker */}
+            {/* Category, Sub-category & Payment Dropdowns + Mood */}
             <Card theme={theme} padding={isWide ? 18 : 12}>
-              <View style={styles.cardTitleRow}>
-                <Text style={[styles.cardLabel, { color: theme.textMuted }]}>CATEGORY</Text>
-                <Pressable
-                  onPress={() => setCustomModal('category')}
-                  style={[styles.inlineAction, { backgroundColor: theme.emeraldSoft }, webCursor]}
-                >
-                  <Ionicons name="add" size={13} color={theme.emerald} />
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.emerald }}>New Category</Text>
-                </Pressable>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <OptionDropdown
+                  label="Category"
+                  kind="category"
+                  value={category}
+                  placeholder="Select category"
+                  defaultNewType={entryType === 'Investment' ? 'Investment' : 'Expense'}
+                  options={visibleCategories.map((c) => ({
+                    key: c.category,
+                    label: c.category,
+                    icon: c.icon,
+                    badgeLabel: c.type === 'Investment' ? 'Invest' : 'Debit',
+                    badgeTone: c.type === 'Investment' ? 'success' : 'neutral',
+                  }))}
+                  onSelect={(val) => {
+                    setCategory(val);
+                    setSubCategory('');
+                  }}
+                  onCreateCustom={onSaveCategory ? handleCreateCategoryCustom : undefined}
+                  theme={theme}
+                  style={{ flex: 1.15, minWidth: 0 }}
+                />
+
+                <OptionDropdown
+                  label="Sub-category"
+                  kind="subcategory"
+                  value={subCategory}
+                  placeholder="Optional"
+                  allowClear
+                  options={subCategoryOptions}
+                  onSelect={(val) => setSubCategory(val)}
+                  onCreateCustom={onSaveCategory && selectedCatObj ? handleCreateSubCategoryCustom : undefined}
+                  theme={theme}
+                  style={{ flex: 1, minWidth: 0 }}
+                />
               </View>
 
-              <View style={styles.wrapChips}>
-                {visibleCategories.map((c) => {
-                  const active = c.category === category;
-                  return (
-                    <Pressable
-                      key={c.id}
-                      onPress={() => {
-                        Haptics.selectionAsync().catch(() => {});
-                        setCategory(c.category);
-                        setSubCategory('');
-                      }}
-                      style={({ hovered }) => [
-                        styles.catPill,
-                        {
-                          backgroundColor: active
-                            ? theme.primary
-                            : hovered
-                              ? theme.surfaceHover
-                              : theme.surfaceAlt,
-                          borderColor: active ? theme.primary : theme.border,
-                        },
-                        webCursor,
-                      ]}
-                    >
-                      <CategoryBadge
-                        name={c.category}
-                        icon={c.icon}
-                        size={22}
-                        iconSize={11}
-                        inverted={active}
-                      />
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#FFFFFF' : theme.text }}>
-                        {c.category}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <OptionDropdown
+                label="Payment Method"
+                kind="payment"
+                value={paymentMode}
+                placeholder="Select payment mode"
+                options={modeList.map((m) => ({
+                  key: m,
+                  label: m,
+                }))}
+                onSelect={(val) => setPaymentMode(val)}
+                onCreateCustom={onSavePaymentMethod ? handleCreatePaymentCustom : undefined}
+                theme={theme}
+                style={{ marginTop: 10 }}
+              />
 
-              {/* Sub-categories */}
-              <View style={[styles.cardTitleRow, { marginTop: 14 }]}>
-                <Text style={[styles.cardLabel, { color: theme.textMuted }]}>SUB-CATEGORY</Text>
-                <Pressable
-                  onPress={() => setCustomModal('subcategory')}
-                  style={[styles.inlineAction, { backgroundColor: theme.primarySoft }, webCursor]}
-                >
-                  <Ionicons name="add" size={13} color={theme.primary} />
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primary }}>Sub-category</Text>
-                </Pressable>
+              {/* Separate Spend Mood Row */}
+              <View style={[styles.cardTitleRow, { marginTop: isWide ? 12 : 10, marginBottom: 6 }]}>
+                <Text style={[styles.cardLabel, { color: theme.textMuted }]}>SPEND MOOD (OPTIONAL)</Text>
               </View>
               <View style={styles.wrapChips}>
-                {subCategories.length === 0 ? (
-                  <Text style={{ fontSize: 11, color: theme.textSubtle }}>
-                    Optional — add custom sub-categories for {category}.
-                  </Text>
-                ) : (
-                  subCategories.map((sc) => {
-                    const active = subCategory === sc;
-                    return (
-                      <Pressable
-                        key={sc}
-                        onPress={() => {
-                          Haptics.selectionAsync().catch(() => {});
-                          setSubCategory((prev) => (prev === sc ? '' : sc));
-                        }}
-                        style={[
-                          styles.miniChip,
-                          {
-                            backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
-                            borderColor: active ? theme.primary : theme.border,
-                          },
-                          webCursor,
-                        ]}
-                      >
-                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? (theme.onPrimarySoft || theme.primary) : theme.textMuted }}>
-                          {sc}
-                        </Text>
-                      </Pressable>
-                    );
-                  })
-                )}
-              </View>
-
-              {/* Payment Type & Mood */}
-              <View style={[styles.cardTitleRow, { marginTop: 14 }]}>
-                <Text style={[styles.cardLabel, { color: theme.textMuted }]}>PAYMENT METHOD &amp; MOOD</Text>
-                <Pressable
-                  onPress={() => setCustomModal('payment')}
-                  style={[styles.inlineAction, { backgroundColor: theme.indigoSoft }, webCursor]}
-                >
-                  <Ionicons name="add" size={13} color={theme.indigo} />
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.indigo }}>Payment</Text>
-                </Pressable>
-              </View>
-              <View style={styles.wrapChips}>
-                {modeList.map((m) => {
-                  const active = paymentMode === m;
-                  return (
-                    <Pressable
-                      key={m}
-                      onPress={() => {
-                        Haptics.selectionAsync().catch(() => {});
-                        setPaymentMode(m);
-                      }}
-                      style={[
-                        styles.miniChip,
-                        {
-                          backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
-                          borderColor: active ? theme.primary : theme.border,
-                        },
-                        webCursor,
-                      ]}
-                    >
-                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? (theme.onPrimarySoft || theme.primary) : theme.textMuted }}>
-                        {m}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
                 {['Essential', 'Joy', 'Regret'].map((mood) => {
                   const active = moodTag === mood;
                   const color = mood === 'Regret' ? theme.rose : mood === 'Joy' ? theme.emerald : theme.indigo;
@@ -637,6 +532,7 @@ export function AddScreen({
                       }}
                       style={[
                         styles.miniChip,
+                        !isWide && { paddingHorizontal: 10, paddingVertical: 5 },
                         {
                           backgroundColor: active ? `${color}22` : theme.surface,
                           borderColor: active ? color : theme.border,
@@ -654,14 +550,14 @@ export function AddScreen({
             </Card>
           </View>
 
-          {/* RIGHT COLUMN: Where/Why/Split/Date + Keypad + Submit */}
-          <View style={isWide ? { flex: 0.88, gap: gridGap } : { gap: 10, marginTop: 10 }}>
-            <Card theme={theme} padding={isWide ? 18 : 14}>
-              <Text style={[styles.cardLabel, { color: theme.textMuted, marginBottom: 10 }]}>DETAILS</Text>
+          {/* RIGHT COLUMN: Where/Why/Split/Date + Desktop Submit */}
+          <View style={isWide ? { flex: 0.88, gap: gridGap } : { gap: 8, marginTop: 8 }}>
+            <Card theme={theme} padding={isWide ? 18 : 12}>
+              <Text style={[styles.cardLabel, { color: theme.textMuted, marginBottom: 8 }]}>DETAILS</Text>
               <View style={{ flexDirection: 'row', gap: 10, marginBottom: isWide ? 10 : 0 }}>
                 <InputField
-                  label={isWide ? 'Where (Merchant)' : undefined}
-                  placeholder="Where (Swiggy...)"
+                  label={isWide ? (isInvestmentEntry ? 'Platform / Fund' : 'Where (Merchant)') : undefined}
+                  placeholder={isInvestmentEntry ? 'Platform (Groww...)' : 'Where (Swiggy...)'}
                   value={merchant}
                   onChangeText={setMerchant}
                   theme={theme}
@@ -669,7 +565,7 @@ export function AddScreen({
                 />
                 <InputField
                   label={isWide ? 'Why (Description)' : undefined}
-                  placeholder="Why / Note..."
+                  placeholder={isInvestmentEntry ? 'SIP / Folio note...' : 'Why / Note...'}
                   value={description}
                   onChangeText={setDescription}
                   theme={theme}
@@ -699,24 +595,55 @@ export function AddScreen({
               ) : null}
             </Card>
 
-            <AppButton
-              title={
-                saving
-                  ? 'Saving...'
-                  : isInvestmentEntry
-                    ? 'Save Investment (+)'
-                    : 'Save Debit / Expense (-)'
-              }
-              icon="checkmark-circle"
-              variant={isInvestmentEntry ? 'emerald' : 'primary'}
-              size="lg"
-              loading={saving}
-              onPress={handleSave}
-              theme={theme}
-            />
+            {isWide ? (
+              <AppButton
+                title={
+                  saving
+                    ? 'Saving...'
+                    : isInvestmentEntry
+                      ? 'Save Investment (+)'
+                      : 'Save Debit / Expense (-)'
+                }
+                icon="checkmark-circle"
+                variant={isInvestmentEntry ? 'emerald' : 'primary'}
+                size="lg"
+                loading={saving}
+                onPress={handleSave}
+                theme={theme}
+              />
+            ) : null}
           </View>
         </View>
       </ScrollView>
+
+      {!isWide ? (
+        <View
+          style={{
+            paddingHorizontal: padX,
+            paddingTop: 8,
+            paddingBottom: 10,
+            borderTopWidth: 1,
+            borderTopColor: theme.border,
+            backgroundColor: theme.bg,
+          }}
+        >
+          <AppButton
+            title={
+              saving
+                ? 'Saving...'
+                : isInvestmentEntry
+                  ? 'Save Investment (+)'
+                  : 'Save Debit / Expense (-)'
+            }
+            icon="checkmark-circle"
+            variant={isInvestmentEntry ? 'emerald' : 'primary'}
+            size="lg"
+            loading={saving}
+            onPress={handleSave}
+            theme={theme}
+          />
+        </View>
+      ) : null}
 
       {/* Monthly Income BottomSheet */}
       <BottomSheet
@@ -895,100 +822,6 @@ export function AddScreen({
         </View>
       </BottomSheet>
 
-      {/* Custom Category / Sub-Category / Payment Type BottomSheet */}
-      <BottomSheet
-        isOpen={Boolean(customModal)}
-        onClose={() => setCustomModal('')}
-        title={
-          customModal === 'category'
-            ? 'New Custom Category'
-            : customModal === 'subcategory'
-              ? `Add Sub-Category (${category})`
-              : 'New Payment Type'
-        }
-        footer={
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <AppButton title="Cancel" variant="secondary" onPress={() => setCustomModal('')} theme={theme} style={{ flex: 1 }} />
-            <AppButton
-              title="Save to Account"
-              variant="emerald"
-              loading={saving}
-              onPress={
-                customModal === 'category'
-                  ? handleCreateCategory
-                  : customModal === 'subcategory'
-                    ? handleCreateSubCategory
-                    : handleCreatePaymentMethod
-              }
-              theme={theme}
-              style={{ flex: 1.8 }}
-            />
-          </View>
-        }
-        theme={theme}
-        maxWidth={500}
-      >
-        {customModal === 'category' ? (
-          <View style={{ gap: 12 }}>
-            <InputField
-              label="Category Name"
-              placeholder="e.g. Pets, Education, Freelance"
-              value={newCatName}
-              onChangeText={setNewCatName}
-              theme={theme}
-            />
-            <View>
-              <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Type</Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                {['Expense', 'Investment'].map((tp) => {
-                  const active = newCatType === tp;
-                  return (
-                    <Pressable
-                      key={tp}
-                      onPress={() => setNewCatType(tp)}
-                      style={[
-                        styles.miniChip,
-                        {
-                          backgroundColor: active ? theme.primary : theme.surfaceAlt,
-                          borderColor: active ? theme.primary : theme.border,
-                        },
-                        webCursor,
-                      ]}
-                    >
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.textMuted }}>
-                        {tp}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-            <InputField
-              label="Sub-categories (optional, comma separated)"
-              placeholder="e.g. Vet, Grooming, Food"
-              value={newCatSubs}
-              onChangeText={setNewCatSubs}
-              theme={theme}
-            />
-          </View>
-        ) : customModal === 'subcategory' ? (
-          <InputField
-            label="Sub-category Name"
-            placeholder="e.g. Tea, Fine Dining, Parking"
-            value={newSubName}
-            onChangeText={setNewSubName}
-            theme={theme}
-          />
-        ) : (
-          <InputField
-            label="Payment Type Name"
-            placeholder="e.g. HDFC Credit Card, GPay, Sodexo"
-            value={newPmName}
-            onChangeText={setNewPmName}
-            theme={theme}
-          />
-        )}
-      </BottomSheet>
     </View>
   );
 }
@@ -1018,6 +851,7 @@ const styles = StyleSheet.create({
   hScroll: { gap: 8, alignItems: 'center' },
   wrapChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, alignItems: 'center' },
   catPill: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 99, borderWidth: 1 },
+  catPillCompact: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 5.5, borderRadius: 99, borderWidth: 1 },
   miniChip: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 99, borderWidth: 1 },
   modalOverlay: { flex: 1 },
   modalCard: { borderWidth: 1, padding: 22 },

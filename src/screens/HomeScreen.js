@@ -292,126 +292,218 @@ export function HomeScreen({
         </View>
       ) : null}
 
-      {/* Bento Row 1: Safe-to-Spend Hero + Spend Burn Area Chart */}
-      <View style={[isDesktop ? styles.bentoRow : undefined, { gap: gridGap, marginBottom: gridGap }]}>
-        <Card
-          theme={theme}
-          padding={18}
-          style={[
-            {
+      {/* Bento Row 1: Credit-Card Proportioned Hero + Spend Burn Area Chart */}
+      <View style={[isDesktop ? [styles.bentoRow, { alignItems: 'stretch' }] : undefined, { gap: gridGap, marginBottom: gridGap }]}>
+        <View
+          style={
+            isDesktop
+              ? { width: 404, maxWidth: '100%', flexShrink: 0, gap: gridGap }
+              : { width: '100%', maxWidth: 430, alignSelf: 'center', marginBottom: gridGap, gap: 10 }
+          }
+        >
+          <Card
+            theme={theme}
+            padding={16}
+            style={{
               backgroundColor: theme.heroSurface || '#103A2F',
               borderColor: theme.heroBorder || '#235040',
-              borderRadius: 24,
-            },
-            isDesktop ? { flex: 1.02 } : { marginBottom: gridGap },
-          ]}
-        >
-          <View style={styles.heroSplit}>
-            <View style={{ flex: 1, paddingRight: 10 }}>
-              <Badge
-                label="SAFE TO SPEND TODAY"
-                tone="success"
-                icon="pulse"
-                theme={theme}
-                style={{ alignSelf: 'flex-start', marginBottom: 8, backgroundColor: theme.brandSoft || '#D8F5E6' }}
-              />
-              <Text style={[styles.heroValue, { color: theme.heroText || '#F4FCF8' }]}>
-                {formatMoney(summary.safeToSpendToday, settings, stealth)}
-              </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginTop: 4 }}>
-                <Text style={{ fontSize: 12.5, color: theme.heroText || '#F4FCF8', fontWeight: '500', fontVariant: ['tabular-nums'] }}>
-                  {summary.daysRemaining} days left · Surplus{' '}
-                  <Text style={{ fontWeight: '700', color: Number(summary.left) >= 0 ? (theme.heroPositive || '#A1F0C8') : (theme.heroNegative || '#FFC1BD') }}>
-                    {formatMoney(summary.left, settings, stealth)}
-                  </Text>
+              borderRadius: 20,
+              overflow: 'hidden',
+              position: 'relative',
+            }}
+          >
+            {/* Subtle Credit-Card Metallic Highlights */}
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: -42,
+                right: -32,
+                width: 150,
+                height: 150,
+                borderRadius: 99,
+                backgroundColor: 'rgba(161, 240, 200, 0.06)',
+              }}
+            />
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                bottom: -55,
+                left: -30,
+                width: 140,
+                height: 140,
+                borderRadius: 99,
+                backgroundColor: 'rgba(255, 255, 255, 0.03)',
+              }}
+            />
+
+            {/* Card Top Strip: Safe-to-Spend Pill + Chip/Contactless */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={styles.emvChip}>
+                  <View style={styles.emvChipLine} />
+                </View>
+                <Badge
+                  label="SAFE TO SPEND TODAY"
+                  tone="success"
+                  icon="pulse"
+                  theme={theme}
+                  style={{ backgroundColor: theme.brandSoft || '#D8F5E6' }}
+                />
+              </View>
+              <Ionicons name="wifi-outline" size={16} color="rgba(198, 226, 215, 0.72)" style={{ transform: [{ rotate: '90deg' }] }} />
+            </View>
+
+            <View style={styles.heroSplit}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={[styles.heroValue, { color: theme.heroText || '#F4FCF8' }]}>
+                  {formatMoney(summary.safeToSpendToday, settings, stealth)}
                 </Text>
-                <Pressable
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    setShowSurplusInfo((v) => !v);
+                <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginTop: 3 }}>
+                  <Text style={{ fontSize: 12, color: theme.heroText || '#F4FCF8', fontWeight: '500', fontVariant: ['tabular-nums'] }}>
+                    {summary.daysRemaining}d left · Surplus{' '}
+                    <Text style={{ fontWeight: '700', color: Number(summary.left) >= 0 ? (theme.heroPositive || '#A1F0C8') : (theme.heroNegative || '#FFC1BD') }}>
+                      {formatMoney(summary.left, settings, stealth)}
+                    </Text>
+                  </Text>
+                  <Pressable
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setShowSurplusInfo((v) => !v);
+                    }}
+                    hitSlop={8}
+                    style={webCursor}
+                  >
+                    <Ionicons name="information-circle-outline" size={14} color={theme.heroMuted || '#C6E2D7'} />
+                  </Pressable>
+                </View>
+              </View>
+
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setShowHealthInfo((v) => !v);
+                }}
+                style={[{ alignItems: 'center' }, webCursor]}
+              >
+                <SemiGauge
+                  value={analytics.healthScore}
+                  max={100}
+                  size={86}
+                  strokeWidth={8}
+                  color={analytics.healthScore >= 70 ? (theme.heroPositive || '#A1F0C8') : analytics.healthScore >= 45 ? '#FCD34D' : (theme.heroNegative || '#FFC1BD')}
+                  trackColor="#1E5443"
+                  label={`${analytics.healthScore}`}
+                  subLabel="HEALTH ⓘ"
+                  textColor={theme.heroText || '#F4FCF8'}
+                  mutedColor={theme.heroMuted || '#C6E2D7'}
+                />
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '700',
+                    marginTop: 1,
+                    color: analytics.healthScore >= 70 ? (theme.heroPositive || '#A1F0C8') : analytics.healthScore >= 45 ? '#FCD34D' : (theme.heroNegative || '#FFC1BD'),
                   }}
-                  hitSlop={8}
-                  style={webCursor}
                 >
-                  <Ionicons name="information-circle-outline" size={14} color={theme.heroMuted || '#C6E2D7'} />
+                  {analytics.healthScore >= 70 ? 'Healthy' : analytics.healthScore >= 45 ? 'Balanced' : 'Needs care'}
+                </Text>
+              </Pressable>
+            </View>
+
+            {showSurplusInfo ? (
+              <Text style={{ fontSize: 10.5, color: theme.heroMuted || '#C6E2D7', marginBottom: 8, lineHeight: 15 }}>
+                Surplus = Income ({formatMoney(summary.salary, settings, stealth)}) − Expenses ({formatMoney(summary.totalSpent, settings, stealth)}) − Invested ({formatMoney(summary.totalInvested, settings, stealth)})
+                {analytics.totalExpenseBudget > 0 && summary.totalSpent > analytics.totalExpenseBudget
+                  ? ` • Over envelope cap by ${formatMoney(summary.totalSpent - analytics.totalExpenseBudget, settings, stealth)}`
+                  : ''}
+              </Text>
+            ) : null}
+
+            {showHealthInfo && analytics.healthBreakdown ? (
+              <Text style={{ fontSize: 10.5, color: theme.heroMuted || '#C6E2D7', marginBottom: 8, lineHeight: 15 }}>
+                Health Score: Net Savings {analytics.healthBreakdown.savingsScore}/{analytics.healthBreakdown.savingsMax} • Budget {analytics.healthBreakdown.budgetScore}/{analytics.healthBreakdown.budgetMax} • Investing {analytics.healthBreakdown.investingScore}/{analytics.healthBreakdown.investingMax} • Tracking {analytics.healthBreakdown.trackingScore}/{analytics.healthBreakdown.trackingMax}
+              </Text>
+            ) : null}
+
+            <View style={[styles.insetBox, { backgroundColor: theme.heroPanel || '#184A3A', borderColor: 'transparent' }]}>
+              <View style={styles.insetCell}>
+                <Text style={[styles.insetLabel, { color: theme.heroMuted || '#C6E2D7' }]}>MONTHLY INCOME</Text>
+                <Text style={[styles.insetVal, { color: theme.heroText || '#F4FCF8' }]}>
+                  {formatMoney(summary.salary, settings, stealth)}
+                </Text>
+              </View>
+              <View style={styles.insetCell}>
+                <Text style={[styles.insetLabel, { color: theme.heroMuted || '#C6E2D7' }]}>TOTAL EXPENSES</Text>
+                <Text style={[styles.insetVal, { color: theme.heroNegative || '#FFC1BD' }]}>
+                  {formatMoney(summary.totalSpent, settings, stealth)} ({summary.spentPercent}%)
+                </Text>
+              </View>
+              <View style={styles.insetCell}>
+                <Text style={[styles.insetLabel, { color: theme.heroMuted || '#C6E2D7' }]}>INVESTED</Text>
+                <Text style={[styles.insetVal, { color: theme.heroPositive || '#A1F0C8' }]}>
+                  {formatMoney(summary.totalInvested, settings, stealth)} ({summary.investedPercent}%)
+                </Text>
+              </View>
+              <View style={styles.insetCell}>
+                <Text style={[styles.insetLabel, { color: theme.heroMuted || '#C6E2D7' }]}>EOM FORECAST</Text>
+                <Text style={[styles.insetVal, { color: theme.heroPositive || '#A1F0C8' }]}>
+                  {formatMoney(analytics.projectedMonthSpend, settings, stealth)}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.cardBottomRow}>
+              <Text style={styles.cardSerial}>FINLEY CARD • {monthKey}</Text>
+              <Text style={styles.cardTier}>{subCurrent?.planCode || 'FREE'}</Text>
+            </View>
+          </Card>
+
+          {isDesktop ? (
+            <Card theme={theme} padding={12} style={{ borderRadius: 16 }}>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Pressable
+                  onPress={() => onOpenAdd?.()}
+                  style={({ hovered }) => [
+                    styles.cardActionPill,
+                    { backgroundColor: hovered ? theme.primaryDark : theme.primary },
+                    webCursor,
+                  ]}
+                >
+                  <Ionicons name="add" size={15} color="#FFFFFF" />
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#FFFFFF' }}>Log Entry</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => onOpenCategoriesModal?.()}
+                  style={({ hovered }) => [
+                    styles.cardActionPill,
+                    { backgroundColor: hovered ? theme.surfaceHover : theme.surfaceAlt, borderWidth: 1, borderColor: theme.border },
+                    webCursor,
+                  ]}
+                >
+                  <Ionicons name="pricetags-outline" size={14} color={theme.primary} />
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }}>Envelopes</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => onOpenSubscriptions?.('recurring')}
+                  style={({ hovered }) => [
+                    styles.cardActionPill,
+                    { backgroundColor: hovered ? theme.surfaceHover : theme.surfaceAlt, borderWidth: 1, borderColor: theme.border },
+                    webCursor,
+                  ]}
+                >
+                  <Ionicons name="repeat-outline" size={14} color={theme.emerald} />
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }}>
+                    Bills{recurringCount > 0 ? ` (${recurringCount})` : ''}
+                  </Text>
                 </Pressable>
               </View>
-              {showSurplusInfo ? (
-                <Text style={{ fontSize: 11, color: theme.heroMuted || '#C6E2D7', marginTop: 5, lineHeight: 15 }}>
-                  Surplus = Income ({formatMoney(summary.salary, settings, stealth)}) − Expenses ({formatMoney(summary.totalSpent, settings, stealth)}) − Invested ({formatMoney(summary.totalInvested, settings, stealth)})
-                  {analytics.totalExpenseBudget > 0 && summary.totalSpent > analytics.totalExpenseBudget
-                    ? ` • Over envelope cap by ${formatMoney(summary.totalSpent - analytics.totalExpenseBudget, settings, stealth)}`
-                    : ''}
-                </Text>
-              ) : null}
-            </View>
-
-            <Pressable
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setShowHealthInfo((v) => !v);
-              }}
-              style={[{ alignItems: 'center' }, webCursor]}
-            >
-              <SemiGauge
-                value={analytics.healthScore}
-                max={100}
-                size={104}
-                strokeWidth={9}
-                color={analytics.healthScore >= 70 ? (theme.heroPositive || '#A1F0C8') : analytics.healthScore >= 45 ? '#FCD34D' : (theme.heroNegative || '#FFC1BD')}
-                trackColor="#1E5443"
-                label={`${analytics.healthScore}`}
-                subLabel="HEALTH ⓘ"
-                textColor={theme.heroText || '#F4FCF8'}
-                mutedColor={theme.heroMuted || '#C6E2D7'}
-              />
-              <Text
-                style={{
-                  fontSize: 11.5,
-                  fontWeight: '600',
-                  marginTop: 2,
-                  color: analytics.healthScore >= 70 ? (theme.heroPositive || '#A1F0C8') : analytics.healthScore >= 45 ? '#FCD34D' : (theme.heroNegative || '#FFC1BD'),
-                }}
-              >
-                {analytics.healthScore >= 70 ? 'Healthy' : analytics.healthScore >= 45 ? 'Balanced' : 'Needs care'}
-              </Text>
-            </Pressable>
-          </View>
-          {showHealthInfo && analytics.healthBreakdown ? (
-            <Text style={{ fontSize: 11, color: theme.heroMuted || '#C6E2D7', marginBottom: 10, lineHeight: 16 }}>
-              Health Score: Net Savings {analytics.healthBreakdown.savingsScore}/{analytics.healthBreakdown.savingsMax} • Budget {analytics.healthBreakdown.budgetScore}/{analytics.healthBreakdown.budgetMax} • Investing {analytics.healthBreakdown.investingScore}/{analytics.healthBreakdown.investingMax} • Tracking {analytics.healthBreakdown.trackingScore}/{analytics.healthBreakdown.trackingMax}
-            </Text>
+            </Card>
           ) : null}
+        </View>
 
-          <View style={[styles.insetBox, { backgroundColor: theme.heroPanel || '#184A3A', borderColor: 'transparent' }]}>
-            <View style={styles.insetCell}>
-              <Text style={[styles.insetLabel, { color: theme.heroMuted || '#C6E2D7' }]}>MONTHLY INCOME</Text>
-              <Text style={[styles.insetVal, { color: theme.heroText || '#F4FCF8' }]}>
-                {formatMoney(summary.salary, settings, stealth)}
-              </Text>
-            </View>
-            <View style={styles.insetCell}>
-              <Text style={[styles.insetLabel, { color: theme.heroMuted || '#C6E2D7' }]}>TOTAL EXPENSES</Text>
-              <Text style={[styles.insetVal, { color: theme.heroNegative || '#FFC1BD' }]}>
-                {formatMoney(summary.totalSpent, settings, stealth)} ({summary.spentPercent}%)
-              </Text>
-            </View>
-            <View style={styles.insetCell}>
-              <Text style={[styles.insetLabel, { color: theme.heroMuted || '#C6E2D7' }]}>INVESTED</Text>
-              <Text style={[styles.insetVal, { color: theme.heroPositive || '#A1F0C8' }]}>
-                {formatMoney(summary.totalInvested, settings, stealth)} ({summary.investedPercent}%)
-              </Text>
-            </View>
-            <View style={styles.insetCell}>
-              <Text style={[styles.insetLabel, { color: theme.heroMuted || '#C6E2D7' }]}>EOM FORECAST</Text>
-              <Text style={[styles.insetVal, { color: theme.heroPositive || '#A1F0C8' }]}>
-                {formatMoney(analytics.projectedMonthSpend, settings, stealth)}
-              </Text>
-            </View>
-          </View>
-        </Card>
-
-        <Card theme={theme} style={isDesktop ? { flex: 1.18 } : undefined}>
+        <Card theme={theme} style={isDesktop ? { flex: 1, minWidth: 0 } : undefined}>
           <SectionHeader
             title="Spend Pace vs Budget"
             actionLabel="Insights"
@@ -913,19 +1005,62 @@ const styles = StyleSheet.create({
   stripIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   bentoRow: { flexDirection: 'row', alignItems: 'stretch' },
-  heroSplit: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
-  heroValue: { fontSize: 34, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -0.7 },
+  heroSplit: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  heroValue: { fontSize: 32, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -0.7 },
+  emvChip: {
+    width: 26,
+    height: 19,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(161, 240, 200, 0.42)',
+    backgroundColor: 'rgba(161, 240, 200, 0.14)',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  emvChipLine: {
+    height: 1,
+    backgroundColor: 'rgba(161, 240, 200, 0.4)',
+  },
   insetBox: {
     borderRadius: RADII.lg,
     borderWidth: 0,
-    padding: 14,
+    padding: 12,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    rowGap: 12,
+    rowGap: 10,
   },
   insetCell: { width: '50%', paddingRight: 8 },
-  insetLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 0.6 },
-  insetVal: { fontSize: 14, fontWeight: '800', marginTop: 3, fontVariant: ['tabular-nums'] },
+  insetLabel: { fontSize: 9.5, fontWeight: '700', letterSpacing: 0.6 },
+  insetVal: { fontSize: 13.5, fontWeight: '800', marginTop: 2, fontVariant: ['tabular-nums'] },
+  cardBottomRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 10,
+    paddingHorizontal: 2,
+  },
+  cardSerial: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    color: 'rgba(198, 226, 215, 0.68)',
+  },
+  cardTier: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.9,
+    color: '#A1F0C8',
+  },
+  cardActionPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+    borderRadius: RADII.md,
+  },
   filterTabBar: {
     flexDirection: 'row',
     alignItems: 'center',

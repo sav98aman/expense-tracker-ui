@@ -1309,16 +1309,16 @@ export function SettingsScreen({
     >
       {!isWide ? <Text style={[styles.title, { color: theme.text }]}>Profile &amp; Settings</Text> : null}
 
-      {isDesktop ? (
+      {isWide ? (
         <View style={{ flexDirection: 'row', gap: gridGap, alignItems: 'flex-start' }}>
-          <View style={{ flex: 0.94, gap: gridGap }}>
+          <View style={{ flex: 0.94, minWidth: 0, gap: gridGap }}>
             {ProfileSection}
             {MembershipSection}
             <Card theme={theme}>{SecurityBody}</Card>
             <Card theme={theme}>{PushBody}</Card>
             {SupportAndAccountSection}
           </View>
-          <View style={{ flex: 1.12, gap: gridGap }}>
+          <View style={{ flex: 1.12, minWidth: 0, gap: gridGap }}>
             <Card theme={theme}>{FinancialBody}</Card>
             <Card theme={theme}>{AutoSmsBody}</Card>
           </View>

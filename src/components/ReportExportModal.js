@@ -31,6 +31,7 @@ export function ReportExportModal({
   stealth,
   subscription,
   onOpenMembership,
+  onOpenLiveReport,
 }) {
   const todayIso = todayIsoDate();
   const currentYear = Number(todayIso.slice(0, 4)) || new Date().getFullYear();
@@ -170,7 +171,11 @@ export function ReportExportModal({
       maxWidth={560}
       footer={
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <AppButton title="Close" variant="secondary" onPress={onClose} theme={theme} style={{ flex: 1 }} />
+          {onOpenLiveReport ? (
+            <AppButton title="View Live Screen" icon="analytics-outline" variant="secondary" onPress={onOpenLiveReport} theme={theme} style={{ flex: 1.2 }} />
+          ) : (
+            <AppButton title="Close" variant="secondary" onPress={onClose} theme={theme} style={{ flex: 1 }} />
+          )}
           <AppButton
             title={downloading ? 'Generating...' : format === 'xlsx' ? 'Download Excel (.xlsx)' : 'Download PDF Report'}
             icon={format === 'xlsx' ? 'grid-outline' : 'document-text-outline'}

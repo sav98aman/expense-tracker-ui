@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { BottomSheet } from '../components/BottomSheet';
 import { CategoryBadge } from '../components/CategoryBadge';
+import { OptionDropdown } from '../components/OptionDropdown';
+import { buildSubCategoryOptions } from '../utils/categoryHelpers';
 import { formatLocalTxTimestamp, formatMoney } from '../utils/format';
 import { RADII, useResponsive, webCursor } from '../theme';
 import {
@@ -33,6 +35,7 @@ export function ExpensesScreen({
   onUpdate,
   onDelete,
   onSaveCategory,
+  onSavePaymentMethod,
 }) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
@@ -587,84 +590,93 @@ export function ExpensesScreen({
           style={{ marginBottom: 12 }}
         />
 
-        <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Category</Text>
-        <View style={styles.modalChips}>
-          {categories.map((c) => (
-            <Pressable
-              key={c.id}
-              onPress={() => {
-                setEditCat(c.category);
-                setEditSubCat('');
-              }}
-              style={[
-                styles.miniChip,
-                {
-                  backgroundColor: editCat === c.category ? theme.primary : theme.surfaceAlt,
-                  borderColor: editCat === c.category ? theme.primary : theme.border,
-                },
-                webCursor,
-              ]}
-            >
-              <Text style={[styles.miniChipText, { color: editCat === c.category ? '#fff' : theme.text }]}>
-                {c.category}
-              </Text>
-            </Pressable>
-          ))}
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+          <OptionDropdown
+            inline
+            label="Category"
+            kind="category"
+            value={editCat}
+            placeholder="Select category"
+            options={categories.map((c) => ({
+              key: c.category,
+              label: c.category,
+              icon: c.icon,
+              badgeLabel: c.type === 'Investment' ? 'Invest' : 'Debit',
+              badgeTone: c.type === 'Investment' ? 'success' : 'neutral',
+            }))}
+            onSelect={(val) => {
+              setEditCat(val);
+              setEditSubCat('');
+            }}
+            onCreateCustom={
+              onSaveCategory
+                ? async ({ category: catName, type: catType, subcategories: subs = [] }) => {
+                    const saved = await onSaveCategory({
+                      category: catName,
+                      type: catType,
+                      subcategories: subs,
+                    });
+                    setEditCat(saved.category);
+                    setEditSubCat(subs[0] || '');
+                    return saved.category;
+                  }
+                : undefined
+            }
+            theme={theme}
+            style={{ flex: 1.15, minWidth: 0 }}
+          />
+
+          <OptionDropdown
+            inline
+            label="Sub-Category"
+            kind="subcategory"
+            value={editSubCat}
+            placeholder="Optional"
+            allowClear
+            options={buildSubCategoryOptions(categories.find((c) => c.category === editCat))}
+            onSelect={(val) => setEditSubCat(val)}
+            onCreateCustom={
+              onSaveCategory && categories.find((c) => c.category === editCat)
+                ? async ({ name, names }) => {
+                    const targetCat = categories.find((c) => c.category === editCat);
+                    const toAdd = Array.isArray(names) && names.length ? names : [name];
+                    const updatedSubs = Array.from(
+                      new Set([...(targetCat.subcategories || []), ...toAdd].filter(Boolean))
+                    );
+                    await onSaveCategory({ ...targetCat, subcategories: updatedSubs });
+                    const picked = toAdd[0] || name;
+                    setEditSubCat(picked);
+                    return picked;
+                  }
+                : undefined
+            }
+            theme={theme}
+            style={{ flex: 1, minWidth: 0 }}
+          />
         </View>
 
-        {(categories.find((c) => c.category === editCat)?.subcategories || []).length > 0 ? (
-          <>
-            <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Sub-Category</Text>
-            <View style={styles.modalChips}>
-              {(categories.find((c) => c.category === editCat)?.subcategories || []).map((sc) => {
-                const active = editSubCat === sc;
-                return (
-                  <Pressable
-                    key={sc}
-                    onPress={() => setEditSubCat((prev) => (prev === sc ? '' : sc))}
-                    style={[
-                      styles.miniChip,
-                      {
-                        backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
-                        borderColor: active ? theme.primary : theme.border,
-                      },
-                      webCursor,
-                    ]}
-                  >
-                    <Text style={[styles.miniChipText, { color: active ? (theme.onPrimarySoft || theme.primary) : theme.text }]}>
-                      {sc}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
-        ) : null}
-
-        <Text style={[styles.modalLabel, { color: theme.textMuted }]}>Payment Type</Text>
-        <View style={styles.modalChips}>
-          {(paymentMethods.length ? paymentMethods.map((p) => p.name) : ['UPI', 'Card', 'Cash', 'NetBanking']).map((pm) => {
-            const active = editMode === pm;
-            return (
-              <Pressable
-                key={pm}
-                onPress={() => setEditMode(pm)}
-                style={[
-                  styles.miniChip,
-                  {
-                    backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
-                    borderColor: active ? theme.primary : theme.border,
-                  },
-                  webCursor,
-                ]}
-              >
-                <Text style={[styles.miniChipText, { color: active ? (theme.onPrimarySoft || theme.primary) : theme.text }]}>
-                  {pm}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <OptionDropdown
+          inline
+          label="Payment Type"
+          kind="payment"
+          value={editMode}
+          placeholder="Select payment mode"
+          options={(paymentMethods.length ? paymentMethods.map((p) => p.name) : ['UPI', 'Card', 'Cash', 'NetBanking']).map((pm) => ({
+            key: pm,
+            label: pm,
+          }))}
+          onSelect={(val) => setEditMode(val)}
+          onCreateCustom={
+            onSavePaymentMethod
+              ? async ({ name }) => {
+                  const saved = await onSavePaymentMethod({ name });
+                  setEditMode(saved.name);
+                  return saved.name;
+                }
+              : undefined
+          }
+          theme={theme}
+        />
 
         <InputField
           label="Where (Merchant / Payee)"
