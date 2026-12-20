@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { ENV_CONFIG } from '../config/env';
@@ -33,6 +34,42 @@ import {
   SegmentedControl,
 } from '../components/ui/AppPrimitives';
 import { FinleyLogo } from '../components/ui/FinleyLogo';
+import { WebLandingShowcase } from '../components/WebLandingShowcase';
+import { LegalDocumentModal } from '../components/LegalDocumentModal';
+import {
+  WebAboutPage,
+  WebCareersPage,
+  WebContactPage,
+  WebDownloadPage,
+  WebFooter,
+  WebPlansPage,
+} from '../components/WebPublicPages';
+
+const PUBLIC_NAV_ITEMS = [
+  { key: 'home', path: '/', label: 'Home' },
+  { key: 'about', path: '/about', label: 'About' },
+  { key: 'download', path: '/download', label: 'Download' },
+  { key: 'plans', path: '/plans', label: 'Plans' },
+  { key: 'careers', path: '/careers', label: 'Careers' },
+  { key: 'contact', path: '/contact', label: 'Contact' },
+];
+
+function resolveInitialPublicPage() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
+  const raw = String(window.location?.pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  const match = PUBLIC_NAV_ITEMS.find((i) => i.path === raw);
+  return match ? match.key : 'home';
+}
+
+function resolveInitialLegalModal() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') {
+    return { visible: false, tab: 'terms', focus: null };
+  }
+  const raw = String(window.location?.pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  if (raw === '/privacy') return { visible: true, tab: 'privacy', focus: null };
+  if (raw === '/terms') return { visible: true, tab: 'terms', focus: null };
+  return { visible: false, tab: 'terms', focus: null };
+}
 
 const HIGHLIGHTS = [
   {
@@ -76,22 +113,8 @@ const BG_RUPEE_ICONS = [
   { top: '91%', left: '78%', tone: 'green', size: 30, rotate: '15deg', opacity: 0.38, floatY: -6, delay: 250 },
 ];
 
-function AmbientRupeeBackdrop({ theme }) {
-  return (
-    <View pointerEvents="none" style={styles.bgDecorLayer}>
-      <View
-        style={{
-          position: 'absolute',
-          top: -90,
-          alignSelf: 'center',
-          width: 340,
-          height: 220,
-          borderRadius: 170,
-          backgroundColor: `${theme.primarySoft || '#D5FAE0'}66`,
-        }}
-      />
-    </View>
-  );
+function AmbientRupeeBackdrop() {
+  return null;
 }
 
 function GoogleMark({ size = 18 }) {
@@ -128,6 +151,58 @@ export function LoginScreen({ theme, onSessionLogin }) {
   const [showPassword, setShowPassword] = useState(false);
   const [touched, setTouched] = useState({ name: false, email: false, password: false });
   const { isDesktop, isWide } = useResponsive();
+  const isWeb = Platform.OS === 'web';
+  const [publicPage, setPublicPage] = useState(resolveInitialPublicPage);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [legalModal, setLegalModal] = useState(resolveInitialLegalModal);
+  const scrollRef = useRef(null);
+  const contentOffsetRef = useRef(0);
+  const authOffsetRef = useRef(0);
+  const previewOffsetRef = useRef(0);
+  const sandboxOffsetRef = useRef(0);
+  const plansOffsetRef = useRef(0);
+  const downloadsOffsetRef = useRef(0);
+
+  useEffect(() => {
+    if (!isWeb || typeof window === 'undefined') return undefined;
+    const onPop = () => {
+      setPublicPage(resolveInitialPublicPage());
+      setLegalModal(resolveInitialLegalModal());
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [isWeb]);
+
+  function openLegalDocument(tab = 'terms', focus = null) {
+    setMobileMenuOpen(false);
+    setLegalModal({ visible: true, tab, focus });
+  }
+
+  function scrollToY(y) {
+    scrollRef.current?.scrollTo?.({ y: Math.max(0, y - 16), animated: true });
+  }
+
+  function navigatePublicPage(nextKey) {
+    setMobileMenuOpen(false);
+    setPublicPage(nextKey);
+    if (isWeb && typeof window !== 'undefined' && window.history?.pushState) {
+      const target = PUBLIC_NAV_ITEMS.find((i) => i.key === nextKey)?.path || '/';
+      if (window.location.pathname !== target) {
+        window.history.pushState({}, '', target);
+      }
+    }
+    scrollToY(0);
+  }
+
+  function goToSignIn() {
+    setMobileMenuOpen(false);
+    if (publicPage !== 'home') {
+      navigatePublicPage('home');
+      setTimeout(() => scrollToY(contentOffsetRef.current + authOffsetRef.current), 60);
+      return;
+    }
+    scrollToY(contentOffsetRef.current + authOffsetRef.current);
+  }
   const currencySymbol = useMemo(
     () => getCurrencySymbol(ENV_CONFIG.defaultCurrency).trim(),
     []
@@ -221,41 +296,361 @@ export function LoginScreen({ theme, onSessionLogin }) {
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: theme.bg, position: 'relative' }}
+      style={{ flex: 1, backgroundColor: isWeb ? '#F5F5F7' : theme.bg, position: 'relative' }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <AmbientRupeeBackdrop theme={theme} />
+      <SafeAreaView style={{ flex: 1, zIndex: 1 }} edges={isWeb ? [] : ['top', 'bottom']}>
       <ScrollView
-        style={{ flex: 1, backgroundColor: 'transparent', zIndex: 1 }}
+        ref={scrollRef}
+        style={{ flex: 1, backgroundColor: 'transparent' }}
         contentContainerStyle={[
           styles.container,
-          isDesktop ? styles.containerDesktop : styles.containerMobile,
+          !isWeb && (isDesktop ? styles.containerDesktop : styles.containerMobile),
+          isWeb && { justifyContent: 'flex-start', alignItems: 'stretch', paddingHorizontal: 0, paddingVertical: 0 },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={[styles.mainGrid, isDesktop && styles.mainGridDesktop]}>
+        {isWeb ? (
+          <View
+            style={{
+              width: '100%',
+              position: 'sticky',
+              top: 0,
+              zIndex: 50,
+            }}
+          >
+            {/* Full-Width Edge-to-Edge Apple Glassmorphism Navbar */}
+            <View
+              style={{
+                width: '100%',
+                backgroundColor: 'rgba(255, 255, 255, 0.88)',
+                backdropFilter: 'saturate(180%) blur(20px)',
+                borderBottomWidth: 1,
+                borderBottomColor: 'rgba(210, 210, 215, 0.8)',
+                paddingHorizontal: isDesktop ? 36 : 16,
+                paddingVertical: isWide ? 11 : 9,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+              }}
+            >
+              <Pressable
+                onPress={() => navigatePublicPage('home')}
+                style={[{ flexDirection: 'row', alignItems: 'center', gap: 9 }, webCursor]}
+              >
+                <FinleyLogo size={26} />
+                <Text style={{ fontSize: 15, fontWeight: '700', color: '#1D1D1F', letterSpacing: -0.3 }}>
+                  {ENV_CONFIG.appName}
+                </Text>
+              </Pressable>
+
+              {isWide ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 22,
+                    flexWrap: 'wrap',
+                    flex: 1,
+                    justifyContent: 'center',
+                  }}
+                >
+                  {PUBLIC_NAV_ITEMS.map((item) => {
+                    const active = publicPage === item.key;
+                    return (
+                      <Pressable
+                        key={item.key}
+                        onPress={() => navigatePublicPage(item.key)}
+                        style={[{ paddingVertical: 4 }, webCursor]}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: active ? '700' : '500',
+                            color: active ? '#103A30' : '#1D1D1F',
+                          }}
+                        >
+                          {item.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: isWide ? 14 : 8 }}>
+                {isWide ? (
+                  <Pressable
+                    onPress={() => openLegalDocument('terms')}
+                    style={[{ paddingVertical: 4 }, webCursor]}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '500', color: '#6E6E73' }}>
+                      Privacy &amp; Terms
+                    </Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  onPress={goToSignIn}
+                  style={[
+                    {
+                      backgroundColor: '#103A30',
+                      paddingHorizontal: isWide ? 15 : 13,
+                      paddingVertical: 7,
+                      borderRadius: 99,
+                    },
+                    webCursor,
+                  ]}
+                >
+                  <Text style={{ fontSize: 12.5, fontWeight: '600', color: '#FFFFFF' }}>Sign In</Text>
+                </Pressable>
+                {!isWide ? (
+                  <Pressable
+                    onPress={() => setMobileMenuOpen((v) => !v)}
+                    accessibilityLabel={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                    style={[
+                      {
+                        width: 34,
+                        height: 34,
+                        borderRadius: 99,
+                        backgroundColor: mobileMenuOpen ? '#D8F5E6' : '#F5F5F7',
+                        borderWidth: 1,
+                        borderColor: mobileMenuOpen ? '#103A30' : '#E5E5EA',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    <Ionicons name={mobileMenuOpen ? 'close' : 'menu'} size={18} color="#103A30" />
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+
+            {/* Mobile Hamburger Dropdown Navigation */}
+            {!isWide && mobileMenuOpen ? (
+              <View
+                style={{
+                  width: '100%',
+                  backgroundColor: 'rgba(255, 255, 255, 0.96)',
+                  backdropFilter: 'saturate(180%) blur(20px)',
+                  borderBottomWidth: 1,
+                  borderBottomColor: '#E5E5EA',
+                  paddingHorizontal: 16,
+                  paddingVertical: 10,
+                  gap: 2,
+                }}
+              >
+                {PUBLIC_NAV_ITEMS.map((item) => {
+                  const active = publicPage === item.key;
+                  return (
+                    <Pressable
+                      key={item.key}
+                      onPress={() => navigatePublicPage(item.key)}
+                      style={[
+                        {
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          paddingVertical: 10,
+                          paddingHorizontal: 10,
+                          borderRadius: 12,
+                          backgroundColor: active ? '#F2F9F6' : 'transparent',
+                        },
+                        webCursor,
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 14,
+                          fontWeight: active ? '700' : '500',
+                          color: active ? '#103A30' : '#1D1D1F',
+                        }}
+                      >
+                        {item.label}
+                      </Text>
+                      <Ionicons
+                        name={active ? 'checkmark-circle' : 'chevron-forward'}
+                        size={16}
+                        color={active ? '#103A30' : '#86868B'}
+                      />
+                    </Pressable>
+                  );
+                })}
+                <View style={{ height: 1, backgroundColor: '#E5E5EA', marginVertical: 4 }} />
+                <Pressable
+                  onPress={() => openLegalDocument('terms')}
+                  style={[
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingVertical: 9,
+                      paddingHorizontal: 10,
+                    },
+                    webCursor,
+                  ]}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '500', color: '#6E6E73' }}>
+                    Privacy &amp; Terms (Billing Policy)
+                  </Text>
+                  <Ionicons name="document-text-outline" size={15} color="#6E6E73" />
+                </Pressable>
+              </View>
+            ) : null}
+
+            {/* Edge-to-Edge Offer / Announcement Ribbon */}
+            <View
+              style={{
+                width: '100%',
+                backgroundColor: '#FFFFFF',
+                borderBottomWidth: 1,
+                borderBottomColor: '#E5E5EA',
+                paddingHorizontal: isWide ? 16 : 12,
+                paddingVertical: isWide ? 10 : 7,
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: isWide ? 10 : 6,
+              }}
+            >
+              <Text style={{ fontSize: isWide ? 12 : 11, color: '#1D1D1F', textAlign: 'center', fontWeight: '400' }}>
+                {isWide
+                  ? `Finley v${ENV_CONFIG.appVersion} is live — Scan, Download & Use on any device, plus save up to 33% on 12-Month Pro.`
+                  : `Finley v${ENV_CONFIG.appVersion} live • Save 33% on Annual Pro`}
+              </Text>
+              <Pressable onPress={() => navigatePublicPage('plans')} style={webCursor}>
+                <Text style={{ fontSize: isWide ? 12 : 11, fontWeight: '700', color: '#103A30' }}>See plans ›</Text>
+              </Pressable>
+              <Pressable onPress={() => navigatePublicPage('download')} style={webCursor}>
+                <Text style={{ fontSize: isWide ? 12 : 11, fontWeight: '700', color: '#103A30' }}>
+                  {isWide ? 'Scan & Download ›' : 'Get App ›'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
+        <View
+          onLayout={(e) => {
+            contentOffsetRef.current = e.nativeEvent.layout.y;
+          }}
+          style={{
+            width: '100%',
+            paddingHorizontal: isWeb ? (isDesktop ? 36 : 14) : 0,
+            paddingTop: isWeb ? (isDesktop ? 26 : 16) : 0,
+            paddingBottom: isWeb ? 36 : 0,
+          }}
+        >
+        {!isWeb || publicPage === 'home' ? (
+          <>
+            <View
+              style={[
+                styles.mainGrid,
+                isDesktop && styles.mainGridDesktop,
+                isWeb && { maxWidth: '100%' },
+              ]}
+            >
           {/* Mobile: Compact Centered Brand Header | Desktop: Rich Feature Showcase */}
           {isDesktop ? (
             <View style={styles.leftPaneDesktop}>
-              <View style={styles.brandLockupDesktop}>
-                <FinleyLogo size={44} animated />
-                <View>
-                  <Text style={[styles.brandNameDesktop, { color: theme.text }]}>
-                    {ENV_CONFIG.appName}
-                  </Text>
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primary, letterSpacing: 0.4 }}>
-                    PERSONAL FINANCE WORKSPACE
+              {!isWeb ? (
+                <View style={styles.brandLockupDesktop}>
+                  <FinleyLogo size={44} animated />
+                  <View>
+                    <Text style={[styles.brandNameDesktop, { color: theme.text }]}>
+                      {ENV_CONFIG.appName}
+                    </Text>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primary, letterSpacing: 0.4 }}>
+                      PERSONAL FINANCE WORKSPACE
+                    </Text>
+                  </View>
+                </View>
+              ) : (
+                <View
+                  style={{
+                    alignSelf: 'flex-start',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    paddingHorizontal: 11,
+                    paddingVertical: 5,
+                    borderRadius: 99,
+                    backgroundColor: '#D8F5E6',
+                    marginBottom: 14,
+                  }}
+                >
+                  <Ionicons name="sparkles" size={12} color="#103A30" />
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#103A30', letterSpacing: 0.4 }}>
+                    ANDROID • iOS WEB • TABLET • DESKTOP
                   </Text>
                 </View>
-              </View>
+              )}
 
-              <Text style={[styles.heroHeadingDesktop, { color: theme.text }]}>
-                Know exactly what&apos;s safe to spend today.
+              <Text style={[styles.heroHeadingDesktop, { color: isWeb ? '#1D1D1F' : theme.text }]}>
+                <Text style={{ color: isWeb ? '#1D1D1F' : theme.primary }}>Finley. </Text>
+                <Text style={{ color: isWeb ? '#6E6E73' : theme.textSubtle }}>
+                  Know exactly what&apos;s safe to spend today.
+                </Text>
               </Text>
-              <Text style={[styles.heroSubDesktop, { color: theme.textMuted }]}>
-                Track daily expenses, categorize automatically, and stay on top of bills across Android, iOS, Tablet &amp; Web.
+              <Text style={[styles.heroSubDesktop, { color: isWeb ? '#6E6E73' : theme.textMuted }]}>
+                Track daily expenses, categorize bank &amp; UPI SMS automatically, and stay ahead of bills across Android, iOS, Tablet &amp; Web.
               </Text>
+
+              {isWeb ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: 18 }}>
+                  <Pressable
+                    onPress={() => scrollToY(contentOffsetRef.current + previewOffsetRef.current)}
+                    style={[
+                      {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        backgroundColor: '#103A30',
+                        paddingHorizontal: 18,
+                        paddingVertical: 11,
+                        borderRadius: 99,
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    <Text style={{ fontSize: 13.5, fontWeight: '600', color: '#FFFFFF' }}>Explore Product Tour</Text>
+                    <Ionicons name="chevron-forward" size={14} color="#FFFFFF" />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => scrollToY(contentOffsetRef.current + downloadsOffsetRef.current)}
+                    style={[
+                      {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        backgroundColor: '#FFFFFF',
+                        paddingHorizontal: 18,
+                        paddingVertical: 11,
+                        borderRadius: 99,
+                        borderWidth: 1,
+                        borderColor: '#D2D2D7',
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    <Ionicons name="qr-code-outline" size={15} color="#1D1D1F" />
+                    <Text style={{ fontSize: 13.5, fontWeight: '600', color: '#1D1D1F' }}>Scan, Download &amp; Use</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => navigatePublicPage('contact')}
+                    style={[{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6 }, webCursor]}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#103A30' }}>
+                      Connect with Support ›
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
 
               <View style={styles.propList}>
                 {HIGHLIGHTS.map((item) => {
@@ -298,12 +693,31 @@ export function LoginScreen({ theme, onSessionLogin }) {
             </View>
           ) : (
             <View style={styles.mobileHeader}>
-              <View style={[theme.shadow, { borderRadius: 16, marginBottom: 4 }]}>
-                <FinleyLogo size={60} animated />
-              </View>
-              <Text style={[styles.mobileBrandTitle, { color: theme.text }]}>
-                {ENV_CONFIG.appName}
-              </Text>
+              {!isWeb ? (
+                <>
+                  <View style={[theme.shadow, { borderRadius: 16, marginBottom: 4 }]}>
+                    <FinleyLogo size={60} animated />
+                  </View>
+                  <Text style={[styles.mobileBrandTitle, { color: theme.text }]}>
+                    {ENV_CONFIG.appName}
+                  </Text>
+                </>
+              ) : (
+                <Text
+                  style={{
+                    fontSize: 24,
+                    lineHeight: 29,
+                    fontWeight: '700',
+                    letterSpacing: -0.6,
+                    textAlign: 'center',
+                    color: '#1D1D1F',
+                    marginBottom: 4,
+                  }}
+                >
+                  Know what&apos;s{' '}
+                  <Text style={{ color: '#103A30' }}>safe to spend</Text> today.
+                </Text>
+              )}
               <Text style={[styles.mobileSubtitle, { color: theme.textMuted }]}>
                 Smart daily budgets &amp; effortless expense tracking
               </Text>
@@ -327,7 +741,12 @@ export function LoginScreen({ theme, onSessionLogin }) {
           )}
 
           {/* Auth Card */}
-          <View style={[styles.rightPane, isDesktop && styles.rightPaneDesktop]}>
+          <View
+            onLayout={(e) => {
+              authOffsetRef.current = e.nativeEvent.layout.y;
+            }}
+            style={[styles.rightPane, isDesktop && styles.rightPaneDesktop]}
+          >
             <Card
               theme={theme}
               padding={isWide ? 26 : 20}
@@ -375,38 +794,36 @@ export function LoginScreen({ theme, onSessionLogin }) {
                 />
               ) : null}
 
-              {Platform.OS === 'web' || Platform.OS === 'android' ? (
-                <>
-                  <Pressable
-                    onPress={handleGoogleLogin}
-                    disabled={loading}
-                    style={({ pressed, hovered }) => [
-                      styles.googleBtn,
-                      {
-                        backgroundColor: theme.surface,
-                        borderColor: hovered ? theme.borderStrong : theme.border,
-                        borderRadius: RADII.md,
-                        opacity: loading ? 0.65 : pressed ? 0.88 : 1,
-                      },
-                      theme.shadow,
-                      webCursor,
-                    ]}
-                  >
-                    <GoogleMark size={18} />
-                    <Text style={{ fontSize: 14, fontWeight: '700', color: theme.text }}>
-                      {googleLoading ? 'Connecting with Google...' : 'Continue with Google'}
-                    </Text>
-                  </Pressable>
+              <>
+                <Pressable
+                  onPress={handleGoogleLogin}
+                  disabled={loading}
+                  style={({ pressed, hovered }) => [
+                    styles.googleBtn,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: hovered ? theme.borderStrong : theme.border,
+                      borderRadius: RADII.md,
+                      opacity: loading ? 0.65 : pressed ? 0.88 : 1,
+                    },
+                    theme.shadow,
+                    webCursor,
+                  ]}
+                >
+                  <GoogleMark size={18} />
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: theme.text }}>
+                    {googleLoading ? 'Connecting with Google...' : 'Continue with Google'}
+                  </Text>
+                </Pressable>
 
-                  <View style={styles.dividerRow}>
-                    <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSubtle, letterSpacing: 0.5 }}>
-                      OR CONTINUE WITH EMAIL
-                    </Text>
-                    <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
-                  </View>
-                </>
-              ) : null}
+                <View style={styles.dividerRow}>
+                  <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSubtle, letterSpacing: 0.5 }}>
+                    OR CONTINUE WITH EMAIL
+                  </Text>
+                  <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
+                </View>
+              </>
 
               <View style={{ gap: 12 }}>
                 {isSignUp ? (
@@ -487,7 +904,10 @@ export function LoginScreen({ theme, onSessionLogin }) {
                   loading={loading}
                   onPress={handleEmailAuth}
                   theme={theme}
-                  style={{ marginTop: 4 }}
+                  style={[
+                    { marginTop: 4 },
+                    isWeb && { backgroundColor: '#103A30', borderColor: '#103A30' },
+                  ]}
                 />
               </View>
 
@@ -497,11 +917,48 @@ export function LoginScreen({ theme, onSessionLogin }) {
               >
                 <Text style={{ fontSize: 12, color: theme.textMuted }}>
                   {isSignUp ? 'Already have an account? ' : "Don't have an account? "}
-                  <Text style={{ fontWeight: '800', color: theme.primary }}>
+                  <Text style={{ fontWeight: '800', color: isWeb ? '#103A30' : theme.primary }}>
                     {isSignUp ? 'Sign In' : 'Create one'}
                   </Text>
                 </Text>
               </Pressable>
+
+              <View
+                style={{
+                  marginTop: 10,
+                  paddingHorizontal: 8,
+                  paddingVertical: 8,
+                  borderRadius: RADII.md,
+                  backgroundColor: theme.surfaceAlt,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                }}
+              >
+                <Text style={{ fontSize: 11, color: theme.textMuted, lineHeight: 16, textAlign: 'center' }}>
+                  By signing in or creating an account, you agree to our{' '}
+                  <Text
+                    onPress={() => openLegalDocument('terms')}
+                    style={{ fontWeight: '700', color: isWeb ? '#103A30' : theme.primary, textDecorationLine: 'underline' }}
+                  >
+                    Terms &amp; Conditions
+                  </Text>{' '}
+                  (incl.{' '}
+                  <Text
+                    onPress={() => openLegalDocument('terms', 'billing')}
+                    style={{ fontWeight: '700', color: isWeb ? '#103A30' : theme.primary, textDecorationLine: 'underline' }}
+                  >
+                    non-refundable billing
+                  </Text>
+                  ) &amp;{' '}
+                  <Text
+                    onPress={() => openLegalDocument('privacy')}
+                    style={{ fontWeight: '700', color: isWeb ? '#103A30' : theme.primary, textDecorationLine: 'underline' }}
+                  >
+                    Privacy Policy
+                  </Text>
+                  .
+                </Text>
+              </View>
 
               <View style={[styles.securityNote, { borderTopColor: theme.border }]}>
                 <Ionicons name="lock-closed" size={12} color={theme.emerald} />
@@ -512,7 +969,71 @@ export function LoginScreen({ theme, onSessionLogin }) {
             </Card>
           </View>
         </View>
+
+        {isWeb ? (
+          <View
+            style={{ width: '100%', marginTop: 14 }}
+            onLayout={(e) => {
+              previewOffsetRef.current = e.nativeEvent.layout.y;
+            }}
+          >
+            <WebLandingShowcase
+              theme={theme}
+              onScrollToAuth={() => scrollToY(contentOffsetRef.current + authOffsetRef.current)}
+              onScrollToDownloads={() => scrollToY(contentOffsetRef.current + previewOffsetRef.current + downloadsOffsetRef.current)}
+              onScrollToSandbox={() => scrollToY(contentOffsetRef.current + previewOffsetRef.current + sandboxOffsetRef.current)}
+              onOpenLegal={openLegalDocument}
+              onNavigate={navigatePublicPage}
+              sandboxLayoutRef={{
+                set current(relY) {
+                  sandboxOffsetRef.current = relY;
+                },
+              }}
+              plansLayoutRef={{
+                set current(relY) {
+                  plansOffsetRef.current = relY;
+                },
+              }}
+              downloadsLayoutRef={{
+                set current(relY) {
+                  downloadsOffsetRef.current = relY;
+                },
+              }}
+            />
+          </View>
+        ) : null}
+          </>
+        ) : publicPage === 'about' ? (
+          <WebAboutPage theme={theme} onNavigate={navigatePublicPage} onSignIn={goToSignIn} />
+        ) : publicPage === 'download' ? (
+          <WebDownloadPage theme={theme} onSignIn={goToSignIn} />
+        ) : publicPage === 'plans' ? (
+          <WebPlansPage theme={theme} onSignIn={goToSignIn} onOpenLegal={openLegalDocument} />
+        ) : publicPage === 'careers' ? (
+          <WebCareersPage theme={theme} onNavigate={navigatePublicPage} />
+        ) : (
+          <WebContactPage theme={theme} onSignIn={goToSignIn} onOpenLegal={openLegalDocument} />
+        )}
+        </View>
+
+        {isWeb ? (
+          <WebFooter
+            theme={theme}
+            onNavigate={navigatePublicPage}
+            onSignIn={goToSignIn}
+            onOpenLegal={openLegalDocument}
+          />
+        ) : null}
       </ScrollView>
+      </SafeAreaView>
+
+      <LegalDocumentModal
+        visible={legalModal.visible}
+        initialTab={legalModal.tab}
+        focusSection={legalModal.focus}
+        onClose={() => setLegalModal((prev) => ({ ...prev, visible: false }))}
+        theme={theme}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -529,21 +1050,20 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
   },
   containerDesktop: {
-    paddingHorizontal: 36,
-    paddingVertical: 32,
+    paddingHorizontal: 20,
+    paddingVertical: 18,
   },
   mainGrid: {
     width: '100%',
-    maxWidth: 1080,
     gap: 18,
   },
   mainGridDesktop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 48,
+    gap: 44,
   },
   leftPaneDesktop: {
-    flex: 1.05,
+    flex: 1.25,
   },
   brandLockupDesktop: {
     flexDirection: 'row',
@@ -566,7 +1086,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 23,
     marginTop: 12,
-    maxWidth: 480,
+    maxWidth: 580,
   },
   mobileHeader: {
     alignItems: 'center',
@@ -683,5 +1203,36 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  webTopNav: {
+    width: '100%',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 18,
+    borderWidth: 1,
+    marginBottom: 20,
+    gap: 12,
+  },
+  webNavLink: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  webNavPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 99,
+    borderWidth: 1,
+  },
+  webNavCta: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 99,
   },
 });

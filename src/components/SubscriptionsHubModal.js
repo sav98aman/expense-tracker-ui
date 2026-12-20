@@ -24,6 +24,7 @@ import { FINLEY_CHECKOUT_LOGO_URI, FINLEY_CHECKOUT_THEME_COLOR } from '../utils/
 import { RADII, useResponsive, webCursor } from '../theme';
 import { useWebModalBehavior } from './BottomSheet';
 import { OptionDropdown } from './OptionDropdown';
+import { LegalDocumentModal } from './LegalDocumentModal';
 import {
   AlertBanner,
   AppButton,
@@ -75,6 +76,11 @@ export function SubscriptionsHubModal({
   const [billingEmail, setBillingEmail] = useState(data?.user?.email || '');
   const [billingPhone, setBillingPhone] = useState(data?.user?.phoneNumber || data?.settings?.Phone || '');
   const [editingBilling, setEditingBilling] = useState(false);
+  const [legalModal, setLegalModal] = useState({ visible: false, tab: 'terms', focus: null });
+
+  function openLegal(tab = 'terms', focus = null) {
+    setLegalModal({ visible: true, tab, focus });
+  }
 
   const [showForm, setShowForm] = useState(false);
   const [recName, setRecName] = useState('');
@@ -173,11 +179,19 @@ export function SubscriptionsHubModal({
   }
 
   function formatNextRenewalDate(planObj, orderObj) {
-    const cycle = String(planObj?.billingCycle || (String(orderObj?.planCode || '').includes('ANNUAL') ? 'YEARLY' : 'MONTHLY')).toUpperCase();
+    const cycle = String(planObj?.billingCycle || (String(orderObj?.planCode || '').includes('YEAR') ? 'YEARLY' : 'MONTHLY')).toUpperCase();
     const d = new Date();
     if (cycle === 'YEARLY' || cycle === 'ANNUAL') {
       d.setFullYear(d.getFullYear() + 1);
-      return `Billed annually • Next renewal on ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+      return `Billed every 12 months • Next renewal on ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    }
+    if (cycle === 'HALF_YEARLY') {
+      d.setMonth(d.getMonth() + 6);
+      return `Billed every 6 months • Next renewal on ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    }
+    if (cycle === 'QUARTERLY') {
+      d.setMonth(d.getMonth() + 3);
+      return `Billed every 3 months • Next renewal on ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
     }
     d.setMonth(d.getMonth() + 1);
     return `Billed monthly • Next renewal on ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
@@ -310,23 +324,62 @@ export function SubscriptionsHubModal({
     setRzpCheckoutOpen(true);
   }
 
-  async function handleStartCheckout(planCode) {
+  async function handleStartCheckout(planOrCode, forceNewOrder = false) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    const planCode = typeof planOrCode === 'string' ? planOrCode : planOrCode?.code;
+    const planObj =
+      (typeof planOrCode === 'object' && planOrCode) ||
+      plans.find((x) => x.code === planCode);
+    const currencyCode = isCurrencyUsd ? 'USD' : (ENV_CONFIG.defaultCurrency || 'INR');
+    const expectedAmount =
+      planObj != null
+        ? Number(currencyCode === 'USD' ? planObj.priceUsd : planObj.priceInr)
+        : undefined;
+    const expectedDiscountPercent =
+      planObj != null ? Number(planObj.discountPercent || 0) : undefined;
+
     setBusy(true);
     setBanner({ type: '', text: '' });
     try {
       const checkout = await api.createSubscriptionCheckout({
         provider: paymentProvider,
         planCode,
-        currency: ENV_CONFIG.defaultCurrency,
+        currency: currencyCode,
+        expectedAmount,
+        expectedDiscountPercent,
+        ...(forceNewOrder ? { forceNewOrder: true } : {}),
       });
+      if (checkout?.alreadyPaid) {
+        setSubOverview(checkout.overview);
+        setPendingOrder(null);
+        await refreshAll();
+        await onRefreshBootstrap?.();
+        setBanner({ type: 'ok', text: 'Your Finley Pro membership is now active!' });
+        Alert.alert('Membership Active', 'Your recent payment succeeded and your membership is active.');
+        return;
+      }
       setPendingOrder(checkout);
       await launchCheckoutUi(checkout);
     } catch (err) {
+      const errCode = String(err?.code || '');
+      if (errCode === 'ORDER_ALREADY_PAID') {
+        setRzpCheckoutOpen(false);
+        setGatewayWebViewOpen(false);
+        setMobileCheckoutUrl('');
+        setPendingOrder(null);
+        await refreshAll();
+        await onRefreshBootstrap?.();
+        setBanner({ type: 'ok', text: err?.message || 'Your Finley Pro membership is now active!' });
+        Alert.alert('Membership Active', err?.message || 'Your Finley Pro membership is now active!');
+        return;
+      }
       setRzpCheckoutOpen(false);
       setGatewayWebViewOpen(false);
       setMobileCheckoutUrl('');
       const msg = err?.message || 'Checkout initialization failed.';
+      if (errCode.includes('PRICE') || errCode.includes('OFFER')) {
+        refreshAll();
+      }
       Alert.alert('Checkout Error', msg);
       setBanner({ type: 'err', text: msg });
     } finally {
@@ -352,7 +405,14 @@ export function SubscriptionsHubModal({
       setBanner({ type: 'ok', text: `${res.overview?.current?.planName || 'Pro'} membership is now ACTIVE!` });
       await onRefreshBootstrap?.();
     } catch (err) {
+      const errCode = String(err?.code || '');
       const msg = err?.message || 'Payment not verified yet.';
+      if (errCode === 'ORDER_EXPIRED' || err?.status === 410) {
+        setPendingOrder(null);
+        setGatewayWebViewOpen(false);
+        setMobileCheckoutUrl('');
+        setRzpCheckoutOpen(false);
+      }
       if (rzpCheckoutOpen) Alert.alert('Payment Status', msg);
       setBanner({ type: 'err', text: msg });
     } finally {
@@ -458,8 +518,8 @@ export function SubscriptionsHubModal({
   const plans = livePlans?.length ? livePlans : (subOverview?.plans || []);
   const isCurrencyUsd = settings.Currency === 'USD';
 
-  useWebModalBehavior(Boolean(visible && !rzpCheckoutOpen), onClose);
-  useWebModalBehavior(Boolean(rzpCheckoutOpen && pendingOrder), () => {
+  useWebModalBehavior(Boolean(visible && !rzpCheckoutOpen && !legalModal.visible), onClose);
+  useWebModalBehavior(Boolean(rzpCheckoutOpen && pendingOrder && !legalModal.visible), () => {
     if (gatewayWebViewOpen) {
       setGatewayWebViewOpen(false);
     } else {
@@ -470,16 +530,28 @@ export function SubscriptionsHubModal({
 
   return (
     <>
-    <Modal visible={visible && !rzpCheckoutOpen} transparent={isWide} animationType="fade" onRequestClose={onClose}>
-      <View
+    <Modal
+      visible={visible && !rzpCheckoutOpen}
+      transparent={isWide}
+      animationType={isWide ? 'fade' : 'slide'}
+      onRequestClose={() => {
+        if (legalModal.visible) {
+          setLegalModal((s) => ({ ...s, visible: false }));
+        } else {
+          onClose();
+        }
+      }}
+    >
+      <SafeAreaView
+        edges={isWide ? [] : ['top', 'bottom']}
         style={[
           styles.outerWrap,
+          !isWide && { backgroundColor: theme.surface },
           isWide && { backgroundColor: theme.overlay, justifyContent: 'center', alignItems: 'center', padding: 24 },
         ]}
       >
         {isWide ? <Pressable style={StyleSheet.absoluteFill} onPress={onClose} /> : null}
-        <Pressable
-          onPress={(e) => e?.stopPropagation?.()}
+        <View
           style={[
             styles.wrap,
             { backgroundColor: theme.bg },
@@ -925,80 +997,211 @@ export function SubscriptionsHubModal({
                   </Card>
                 ) : null}
 
-                <View style={isWide ? styles.plansGridWide : { gap: 12 }}>
-                  {plans.map((p) => {
-                    const isCurrent = current.planCode === p.code && current.isPro === (p.code !== 'FREE');
-                    const priceText =
-                      p.code === 'FREE'
-                        ? 'Free'
-                        : isCurrencyUsd
-                          ? `$${p.priceUsd} / ${p.billingCycle === 'YEARLY' ? 'yr' : 'mo'}`
-                          : `₹${p.priceInr} / ${p.billingCycle === 'YEARLY' ? 'yr' : 'mo'}`;
-                    return (
-                      <Card
-                        key={p.code}
-                        theme={theme}
-                        style={[
-                          isWide ? { flex: 1 } : undefined,
-                          {
-                            borderColor: p.recommended ? theme.primary : isCurrent ? theme.emerald : theme.border,
-                            justifyContent: 'space-between',
-                          },
-                        ]}
-                      >
-                        <View>
-                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                            <View style={{ flex: 1 }}>
-                              <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text }}>{p.name}</Text>
-                              {p.recommended ? (
-                                <Badge label="BEST VALUE" tone="primary" theme={theme} style={{ alignSelf: 'flex-start', marginTop: 4 }} />
-                              ) : null}
-                            </View>
-                            <Text style={{ fontSize: 16, fontWeight: '900', color: theme.primary, fontVariant: ['tabular-nums'] }}>
-                              {priceText}
-                            </Text>
-                          </View>
-
-                          <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 6 }}>{p.tagline}</Text>
-                          {p.description && p.description !== p.tagline ? (
-                            <Text style={{ fontSize: 11, color: theme.textSubtle, marginTop: 3, lineHeight: 16 }}>
-                              {p.description}
-                            </Text>
-                          ) : null}
-
-                          <View style={{ marginTop: 12, gap: 6 }}>
-                            {(p.features || []).map((f) => (
-                              <View key={f} style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                                <Ionicons name="checkmark-circle" size={15} color={theme.emerald} />
-                                <Text style={{ fontSize: 12, color: theme.textMuted, flex: 1 }}>{f}</Text>
-                              </View>
-                            ))}
-                          </View>
+                {/* Monthly vs Multi-Month Savings Comparison Banner (computed from live backend plans) */}
+                {(() => {
+                  const monthlyP = plans.find((x) => x.code === 'PRO_MONTHLY');
+                  const yearlyP = plans.find((x) => x.code === 'PRO_YEARLY');
+                  if (!monthlyP || !yearlyP) return null;
+                  const mRate = Number(isCurrencyUsd ? monthlyP.priceUsd : monthlyP.priceInr);
+                  const yTotal = Number(isCurrencyUsd ? yearlyP.priceUsd : yearlyP.priceInr);
+                  const yMonths = Number(yearlyP.monthsCount || 12);
+                  const yRate = yMonths > 0 ? Math.round(yTotal / yMonths) : yTotal;
+                  const savePct = mRate > 0 ? Math.max(0, Math.round(((mRate - yRate) / mRate) * 100)) : 0;
+                  const sym = isCurrencyUsd ? '$' : '₹';
+                  return (
+                    <View
+                      style={{
+                        borderRadius: RADII.lg,
+                        borderWidth: 1,
+                        borderColor: theme.primary,
+                        backgroundColor: theme.primarySoft,
+                        padding: 12,
+                        marginBottom: 14,
+                        gap: 4,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Ionicons name="sparkles" size={14} color={theme.primary} />
+                          <Text style={{ fontSize: 12, fontWeight: '900', color: theme.primary }}>
+                            YEARLY VS MONTHLY VALUE COMPARISON
+                          </Text>
                         </View>
-
-                        {p.code !== 'FREE' ? (
-                          <AppButton
-                            title={
-                              isCurrent && !current.cancelAtPeriodEnd
-                                ? 'Current Active Plan'
-                                : 'Subscribe Now'
-                            }
-                            variant={isCurrent && !current.cancelAtPeriodEnd ? 'secondary' : 'primary'}
-                            disabled={busy || (isCurrent && !current.cancelAtPeriodEnd)}
-                            onPress={() => handleStartCheckout(p.code)}
-                            theme={theme}
-                            style={{ marginTop: 16 }}
-                          />
+                        {savePct > 0 ? (
+                          <Badge label={`YEARLY ${savePct}% CHEAPER/MO`} tone="success" theme={theme} />
                         ) : null}
-                      </Card>
-                    );
-                  })}
+                      </View>
+                      <Text style={{ fontSize: 12, color: theme.text, lineHeight: 17 }}>
+                        12 Months works out to <Text style={{ fontWeight: '900' }}>{sym}{yRate}/mo</Text> vs{' '}
+                        <Text style={{ fontWeight: '800' }}>{sym}{mRate}/mo</Text> on 1-Month billing
+                        {savePct > 0 ? ` — saving ${sym}${Math.round(mRate * 12 - yTotal).toLocaleString('en-IN')}/yr.` : '.'}
+                      </Text>
+                    </View>
+                  );
+                })()}
+
+                <View style={isWide ? styles.plansGridWide : { gap: 12 }}>
+                  {plans
+                    .filter((p) => p.code !== 'FAMILY_YEARLY' && p.active !== false)
+                    .map((p) => {
+                      const isCurrent = current.planCode === p.code && current.isPro === (p.code !== 'FREE');
+                      const days = Number(p.durationDays || 0);
+                      const monthsCount =
+                        Number(p.monthsCount) > 0
+                          ? Number(p.monthsCount)
+                          : p.billingCycle === 'YEARLY' || days >= 360
+                            ? 12
+                            : p.billingCycle === 'HALF_YEARLY' || (days >= 175 && days <= 190)
+                              ? 6
+                              : p.billingCycle === 'QUARTERLY' || (days >= 85 && days <= 95)
+                                ? 3
+                                : days > 0
+                                  ? Math.max(1, Math.round(days / 30))
+                                  : 0;
+                      const finalPrice = Number(isCurrencyUsd ? p.priceUsd : p.priceInr);
+                      const basePrice = Number(isCurrencyUsd ? (p.basePriceUsd ?? p.priceUsd) : (p.basePriceInr ?? p.priceInr));
+                      const sym = isCurrencyUsd ? '$' : '₹';
+                      const cycleSuffix =
+                        monthsCount === 1
+                          ? 'mo'
+                          : monthsCount > 1
+                            ? `${monthsCount} mos`
+                            : '';
+                      const priceText =
+                        p.code === 'FREE' || finalPrice <= 0
+                          ? 'Free'
+                          : `${sym}${finalPrice.toLocaleString('en-IN')} / ${cycleSuffix}`;
+                      const effMo =
+                        monthsCount > 0 && finalPrice > 0
+                          ? Math.round(finalPrice / monthsCount)
+                          : 0;
+                      const savePct = Number(p.savingsVsMonthlyPct || 0);
+                      const saveAmt = Number(p.savingsVsMonthlyInr || 0);
+                      const hasPromo = Boolean(p.offerValid && Number(p.discountPercent || 0) > 0);
+                      return (
+                        <Card
+                          key={p.code}
+                          theme={theme}
+                          style={[
+                            isWide ? { flex: 1, minWidth: 250 } : undefined,
+                            {
+                              borderColor: p.recommended ? theme.primary : isCurrent ? theme.emerald : theme.border,
+                              justifyContent: 'space-between',
+                            },
+                          ]}
+                        >
+                          <View>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                              <View style={{ flex: 1 }}>
+                                <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text }}>{p.name}</Text>
+                                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                                  {p.recommended ? (
+                                    <Badge label="BEST VALUE" tone="primary" theme={theme} />
+                                  ) : null}
+                                  {hasPromo ? (
+                                    <Badge
+                                      label={p.offerLabel ? `${p.offerLabel} (-${p.discountPercent}%)` : `${p.discountPercent}% OFF`}
+                                      tone="success"
+                                      theme={theme}
+                                    />
+                                  ) : savePct > 0 ? (
+                                    <Badge label={`SAVE ${savePct}%`} tone="success" theme={theme} />
+                                  ) : null}
+                                </View>
+                              </View>
+                              <View style={{ alignItems: 'flex-end' }}>
+                                {hasPromo && basePrice > finalPrice ? (
+                                  <Text style={{ fontSize: 11.5, color: theme.textSubtle, textDecorationLine: 'line-through' }}>
+                                    {sym}{basePrice.toLocaleString('en-IN')}
+                                  </Text>
+                                ) : null}
+                                <Text style={{ fontSize: 16, fontWeight: '900', color: theme.primary, fontVariant: ['tabular-nums'] }}>
+                                  {priceText}
+                                </Text>
+                                {effMo > 0 && monthsCount > 1 ? (
+                                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.emerald, marginTop: 2 }}>
+                                    ~{sym}{effMo}/mo{saveAmt > 0 && !isCurrencyUsd ? ` • Save ₹${saveAmt}` : ''}
+                                  </Text>
+                                ) : null}
+                              </View>
+                            </View>
+
+                            <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 6 }}>{p.tagline}</Text>
+                            {p.description && p.description !== p.tagline ? (
+                              <Text style={{ fontSize: 11.5, color: theme.textSubtle, marginTop: 4, lineHeight: 16 }}>
+                                {p.description}
+                              </Text>
+                            ) : null}
+
+                            <View style={{ marginTop: 12, gap: 6 }}>
+                              {(p.features || []).map((f) => (
+                                <View key={f} style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                                  <Ionicons name="checkmark-circle" size={15} color={theme.emerald} />
+                                  <Text style={{ fontSize: 12, color: theme.textMuted, flex: 1 }}>{f}</Text>
+                                </View>
+                              ))}
+                            </View>
+                          </View>
+
+                          {p.code !== 'FREE' ? (
+                            <AppButton
+                              title={
+                                isCurrent && !current.cancelAtPeriodEnd
+                                  ? 'Current Active Plan'
+                                  : `Subscribe — ${sym}${finalPrice.toLocaleString('en-IN')}`
+                              }
+                              variant={isCurrent && !current.cancelAtPeriodEnd ? 'secondary' : 'primary'}
+                              disabled={busy || (isCurrent && !current.cancelAtPeriodEnd)}
+                              onPress={() => handleStartCheckout(p)}
+                              theme={theme}
+                              style={{ marginTop: 16 }}
+                            />
+                          ) : null}
+                        </Card>
+                      );
+                    })}
+                </View>
+
+                <View
+                  style={{
+                    marginTop: 14,
+                    padding: 13,
+                    borderRadius: RADII.md,
+                    backgroundColor: theme.surfaceAlt,
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                    gap: 6,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Ionicons name="alert-circle-outline" size={15} color={theme.amber} />
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
+                      Non-Refundable Subscription Billing
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 11.5, color: theme.textMuted, lineHeight: 17 }}>
+                    All paid Finley Pro subscriptions are non-refundable once activated (verified duplicate debits excepted). Review{' '}
+                    <Text
+                      onPress={() => openLegal('terms', 'billing')}
+                      style={{ fontWeight: '800', color: theme.primary, textDecorationLine: 'underline' }}
+                    >
+                      Terms &amp; Billing Policy
+                    </Text>{' '}
+                    and{' '}
+                    <Text
+                      onPress={() => openLegal('privacy')}
+                      style={{ fontWeight: '800', color: theme.primary, textDecorationLine: 'underline' }}
+                    >
+                      Privacy Policy
+                    </Text>{' '}
+                    (A4 document).
+                  </Text>
                 </View>
               </>
             )}
           </ScrollView>
-        </Pressable>
-      </View>
+        </View>
+      </SafeAreaView>
 
       <ConfirmModal
         visible={Boolean(confirmDeleteItem)}
@@ -1028,12 +1231,22 @@ export function SubscriptionsHubModal({
         }}
         theme={theme}
       />
+      <LegalDocumentModal
+        visible={legalModal.visible && visible && !rzpCheckoutOpen}
+        initialTab={legalModal.tab}
+        focusSection={legalModal.focus}
+        onClose={() => setLegalModal((s) => ({ ...s, visible: false }))}
+        theme={theme}
+        asPortalOverlay
+      />
     </Modal>
     <Modal
       visible={Boolean(rzpCheckoutOpen && pendingOrder)}
       animationType="slide"
       onRequestClose={() => {
-        if (gatewayWebViewOpen) {
+        if (legalModal.visible) {
+          setLegalModal((s) => ({ ...s, visible: false }));
+        } else if (gatewayWebViewOpen) {
           setGatewayWebViewOpen(false);
         } else {
           setRzpCheckoutOpen(false);
@@ -1104,6 +1317,10 @@ export function SubscriptionsHubModal({
             source={{ uri: mobileCheckoutUrl }}
             javaScriptEnabled
             domStorageEnabled
+            sharedCookiesEnabled
+            thirdPartyCookiesEnabled
+            javaScriptCanOpenWindowsAutomatically
+            allowsInlineMediaPlayback
             startInLoadingState
             style={{ flex: 1, backgroundColor: theme.bg }}
             onMessage={(event) => {
@@ -1111,6 +1328,11 @@ export function SubscriptionsHubModal({
                 const payload = JSON.parse(event?.nativeEvent?.data || '{}');
                 if (payload?.type === 'RAZORPAY_VERIFIED' && payload?.ok) {
                   handleVerifyPending(false);
+                } else if (payload?.type === 'RAZORPAY_FAILED') {
+                  setGatewayWebViewOpen(false);
+                  const reason = payload?.reason || 'Payment could not be completed. Try again or start a fresh order.';
+                  setBanner({ type: 'err', text: reason });
+                  Alert.alert('Payment Not Completed', reason);
                 } else if (payload?.type === 'RAZORPAY_DISMISSED') {
                   setGatewayWebViewOpen(false);
                 }
@@ -1119,7 +1341,7 @@ export function SubscriptionsHubModal({
               }
             }}
             onShouldStartLoadWithRequest={({ url }) => {
-              if (!url || url === 'about:blank' || /^https?:\/\//i.test(url)) return true;
+              if (!url || /^(about:blank|https?:|data:|blob:)/i.test(url)) return true;
               Linking.openURL(url).catch(() => {});
               return false;
             }}
@@ -1319,6 +1541,32 @@ export function SubscriptionsHubModal({
                       </Text>
                     </View>
                   </View>
+
+                  <View
+                    style={[
+                      styles.checkoutCard,
+                      { backgroundColor: theme.surfaceAlt, borderColor: theme.border, marginBottom: 4 },
+                    ]}
+                  >
+                    <Text style={{ color: theme.textMuted, fontSize: 11.5, lineHeight: 17 }}>
+                      <Text style={{ fontWeight: '800', color: theme.text }}>Non-Refundable Billing Notice: </Text>
+                      All Finley Pro payments are final and non-refundable once Pro access is activated (except verified double-charges). By tapping Pay, you agree to our{' '}
+                      <Text
+                        onPress={() => openLegal('terms', 'billing')}
+                        style={{ color: theme.primary, fontWeight: '800', textDecorationLine: 'underline' }}
+                      >
+                        Terms &amp; Non-Refundable Policy
+                      </Text>{' '}
+                      and{' '}
+                      <Text
+                        onPress={() => openLegal('privacy')}
+                        style={{ color: theme.primary, fontWeight: '800', textDecorationLine: 'underline' }}
+                      >
+                        Privacy Policy
+                      </Text>
+                      .
+                    </Text>
+                  </View>
                 </ScrollView>
 
                 {/* Fixed Bottom Action Area */}
@@ -1382,15 +1630,37 @@ export function SubscriptionsHubModal({
                       Verify Payment Status
                     </Text>
                   </Pressable>
-                  <Text style={{ color: theme.textMuted, fontSize: 11, textAlign: 'center' }}>
-                    Already completed payment? Tap to refresh your Pro status.
-                  </Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 4 }}>
+                    <Text style={{ color: theme.textMuted, fontSize: 11, flex: 1 }}>
+                      Already paid? Tap Verify above.
+                    </Text>
+                    {pendingOrder?.planCode ? (
+                      <Pressable
+                        disabled={busy}
+                        onPress={() => handleStartCheckout(pendingOrder.planCode, true)}
+                        hitSlop={8}
+                        style={webCursor}
+                      >
+                        <Text style={{ color: theme.primary, fontSize: 11.5, fontWeight: '700' }}>
+                          Start Fresh Order
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                 </View>
               </>
             );
           })()
         )}
       </SafeAreaView>
+      <LegalDocumentModal
+        visible={legalModal.visible && Boolean(rzpCheckoutOpen && pendingOrder)}
+        initialTab={legalModal.tab}
+        focusSection={legalModal.focus}
+        onClose={() => setLegalModal((s) => ({ ...s, visible: false }))}
+        theme={theme}
+        asPortalOverlay
+      />
     </Modal>
     </>
   );

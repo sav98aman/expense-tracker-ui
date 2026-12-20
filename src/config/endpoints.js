@@ -14,6 +14,18 @@ export const ENDPOINTS = {
   APP: {
     VERSION_CHECK: (platform, version, seed = '') =>
       `${P}/app-version/check?platform=${encodeURIComponent(platform)}&version=${encodeURIComponent(version)}&seed=${encodeURIComponent(seed)}`,
+    RELEASES: `${P}/app/releases`,
+    DOWNLOAD: (platform = 'auto') =>
+      platform === 'auto' ? `/download/auto` : `/download/${encodeURIComponent(platform)}`,
+  },
+  PUBLIC: {
+    INQUIRIES: `${P}/public/inquiries`,
+    INQUIRY_LOOKUP: (ticketCode, email) =>
+      `${P}/public/inquiries/lookup?ticketCode=${encodeURIComponent(ticketCode)}&email=${encodeURIComponent(email)}`,
+    CAREER_ROLES: `${P}/public/careers/roles`,
+    CAREER_APPLY: `${P}/public/careers/apply`,
+    CAREER_STATUS: (ticketCode, email) =>
+      `${P}/public/careers/status?ticketCode=${encodeURIComponent(ticketCode)}&email=${encodeURIComponent(email)}`,
   },
   AUTH: {
     REGISTER: `${P}/auth/register`,
@@ -66,6 +78,13 @@ export const ENDPOINTS = {
     PLANS: `${P}/admin/plans`,
     PLAN_BY_CODE: (code) => `${P}/admin/plans/${encodeURIComponent(code)}`,
     APP_VERSION: `${P}/admin/app-version`,
+    INQUIRIES: (status = '', type = '') => {
+      const qs = new URLSearchParams(
+        Object.entries({ status, type }).filter(([, v]) => Boolean(v))
+      ).toString();
+      return qs ? `${P}/admin/inquiries?${qs}` : `${P}/admin/inquiries`;
+    },
+    INQUIRY_BY_ID: (id) => `${P}/admin/inquiries/${encodeURIComponent(id)}`,
   },
 };
 

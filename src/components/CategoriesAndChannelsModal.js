@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { RADII, useResponsive, webCursor } from '../theme';
 import { useWebModalBehavior } from './BottomSheet';
@@ -76,16 +77,17 @@ export function CategoriesAndChannelsModal({
   useWebModalBehavior(Boolean(visible), onClose);
 
   return (
-    <Modal visible={visible} transparent={isWide} animationType="fade" onRequestClose={onClose}>
-      <View
+    <Modal visible={visible} transparent={isWide} animationType={isWide ? 'fade' : 'slide'} onRequestClose={onClose}>
+      <SafeAreaView
+        edges={isWide ? [] : ['top', 'bottom']}
         style={[
           styles.outerWrap,
+          !isWide && { backgroundColor: theme.surface },
           isWide && { backgroundColor: theme.overlay, justifyContent: 'center', alignItems: 'center', padding: 24 },
         ]}
       >
         {isWide ? <Pressable style={StyleSheet.absoluteFill} onPress={onClose} /> : null}
-        <Pressable
-          onPress={(e) => e?.stopPropagation?.()}
+        <View
           style={[
             styles.wrap,
             { backgroundColor: theme.bg },
@@ -456,8 +458,8 @@ export function CategoriesAndChannelsModal({
               </View>
             </Card>
           </ScrollView>
-        </Pressable>
-      </View>
+        </View>
+      </SafeAreaView>
     </Modal>
   );
 }

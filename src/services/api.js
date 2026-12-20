@@ -131,6 +131,12 @@ export const api = {
     request(ENDPOINTS.FINANCE.BOOTSTRAP(month, CLIENT_PLATFORM, APP_VERSION)),
   checkAppVersion: (seed = '') =>
     request(ENDPOINTS.APP.VERSION_CHECK(CLIENT_PLATFORM, APP_VERSION, seed)),
+  getAppReleases: () => request(ENDPOINTS.APP.RELEASES),
+  getCareerRoles: () => request(ENDPOINTS.PUBLIC.CAREER_ROLES),
+  applyCareer: (payload) =>
+    request(ENDPOINTS.PUBLIC.CAREER_APPLY, { method: 'POST', body: JSON.stringify(payload) }),
+  lookupCareerStatus: (ticketCode, email) =>
+    request(ENDPOINTS.PUBLIC.CAREER_STATUS(ticketCode, email)),
   analytics: (month) => request(ENDPOINTS.FINANCE.ANALYTICS(month)),
   addExpense: (payload) =>
     request(ENDPOINTS.FINANCE.EXPENSES, { method: 'POST', body: JSON.stringify(payload) }),
@@ -269,6 +275,12 @@ export const api = {
   adminUpsertAppVersion: (payload) =>
     request(ENDPOINTS.ADMIN.APP_VERSION, {
       method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  adminListInquiries: (status = '', type = '') => request(ENDPOINTS.ADMIN.INQUIRIES(status, type)),
+  adminUpdateInquiry: (id, payload) =>
+    request(ENDPOINTS.ADMIN.INQUIRY_BY_ID(id), {
+      method: 'PATCH',
       body: JSON.stringify(payload),
     }),
 };

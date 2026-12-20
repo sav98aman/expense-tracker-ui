@@ -27,6 +27,7 @@ import {
   InputField,
   SectionHeader,
 } from '../components/ui/AppPrimitives';
+import { LegalDocumentModal } from '../components/LegalDocumentModal';
 
 const CURRENCY_LABELS = { INR: 'INR (₹)', USD: 'USD ($)', EUR: 'EUR (€)', GBP: 'GBP (£)', AED: 'AED' };
 const THRESHOLD_PRESETS = [70, 75, 80, 85, 90];
@@ -228,6 +229,7 @@ export function SettingsScreen({
   const [selectedCurrency, setSelectedCurrency] = useState(settings.Currency || 'INR');
   const [status, setStatus] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
+  const [legalModal, setLegalModal] = useState({ visible: false, tab: 'terms', focus: null });
 
   // Sign-out confirmation modal
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
@@ -1279,6 +1281,62 @@ export function SettingsScreen({
         <Ionicons name="chevron-forward" size={17} color={theme.textMuted} />
       </Pressable>
 
+      <Pressable
+        onPress={() => {
+          Haptics.selectionAsync().catch(() => {});
+          setLegalModal({ visible: true, tab: 'terms', focus: 'billing' });
+        }}
+        style={({ hovered }) => [
+          styles.actionRow,
+          {
+            marginTop: 8,
+            backgroundColor: hovered ? theme.primarySoft : theme.surfaceAlt,
+            borderColor: theme.border,
+          },
+          webCursor,
+        ]}
+      >
+        <View style={[styles.rowIcon, { backgroundColor: theme.amberSoft }]}>
+          <Ionicons name="document-text-outline" size={17} color={theme.amber} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ fontSize: 13.5, fontWeight: '800', color: theme.text }}>
+            Terms &amp; Conditions (Non-Refundable Billing)
+          </Text>
+          <Text style={{ fontSize: 11.5, color: theme.textMuted, marginTop: 1 }}>
+            Login terms, Pro subscription rules, non-refundable billing &amp; liabilities
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={17} color={theme.textMuted} />
+      </Pressable>
+
+      <Pressable
+        onPress={() => {
+          Haptics.selectionAsync().catch(() => {});
+          setLegalModal({ visible: true, tab: 'privacy', focus: null });
+        }}
+        style={({ hovered }) => [
+          styles.actionRow,
+          {
+            marginTop: 8,
+            backgroundColor: hovered ? theme.primarySoft : theme.surfaceAlt,
+            borderColor: theme.border,
+          },
+          webCursor,
+        ]}
+      >
+        <View style={[styles.rowIcon, { backgroundColor: theme.indigoSoft }]}>
+          <Ionicons name="shield-checkmark-outline" size={17} color={theme.indigo} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ fontSize: 13.5, fontWeight: '800', color: theme.text }}>Privacy Policy</Text>
+          <Text style={{ fontSize: 11.5, color: theme.textMuted, marginTop: 1 }}>
+            Data collection, opt-in SMS permissions, encryption &amp; deletion rights
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={17} color={theme.textMuted} />
+      </Pressable>
+
       <View style={[styles.destructiveZone, { borderTopColor: theme.border }]}>
         <Text style={[styles.microLabel, { color: theme.textSubtle, marginBottom: 8 }]}>
           SESSION &amp; ACCESS
@@ -1352,6 +1410,14 @@ export function SettingsScreen({
         onCancel={() => {
           if (!signingOut) setSignOutConfirmOpen(false);
         }}
+        theme={theme}
+      />
+
+      <LegalDocumentModal
+        visible={legalModal.visible}
+        initialTab={legalModal.tab}
+        focusSection={legalModal.focus}
+        onClose={() => setLegalModal((s) => ({ ...s, visible: false }))}
         theme={theme}
       />
     </ScrollView>

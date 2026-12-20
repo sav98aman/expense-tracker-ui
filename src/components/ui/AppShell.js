@@ -20,6 +20,8 @@ export function AppShell({
   tab,
   tabs,
   onSelectTab,
+  canGoBack = false,
+  onGoBack,
   user,
   dbUser,
   subscription,
@@ -60,13 +62,36 @@ export function AppShell({
           ]}
         >
           <View style={styles.mobileBrandRow}>
-            <FinleyLogo size={34} />
+            {canGoBack && onGoBack ? (
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  onGoBack();
+                }}
+                hitSlop={10}
+                accessibilityLabel="Go back"
+                style={({ pressed }) => [
+                  styles.mobileCircleBtn,
+                  {
+                    width: mobileBtnDim,
+                    height: mobileBtnDim,
+                    backgroundColor: pressed ? theme.surfaceAlt : theme.surface,
+                    borderColor: theme.border,
+                  },
+                  webCursor,
+                ]}
+              >
+                <Ionicons name="chevron-back" size={18} color={theme.text} />
+              </Pressable>
+            ) : (
+              <FinleyLogo size={34} />
+            )}
             <View style={{ minWidth: 0 }}>
               <Text style={[styles.mobileBrandTitle, { color: theme.text }]} numberOfLines={1}>
-                Finley
+                {canGoBack ? (pageMeta.shortTitle || pageMeta.title) : 'Finley'}
               </Text>
               <Text style={[styles.mobilePageSub, { color: theme.textMuted }]} numberOfLines={1}>
-                {pageMeta.shortTitle || pageMeta.title}
+                {canGoBack ? 'Finley' : (pageMeta.shortTitle || pageMeta.title)}
               </Text>
             </View>
           </View>

@@ -11,6 +11,7 @@ export function isDirectApkDownloadUrl(url) {
   if (!raw.startsWith('http://') && !raw.startsWith('https://')) return false;
   return (
     /\.apk(\?|#|$)/i.test(raw) ||
+    raw.includes('/download/android') ||
     raw.includes('/releases/download/') ||
     raw.includes('download=1') ||
     raw.includes('export=download')

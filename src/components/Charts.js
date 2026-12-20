@@ -21,15 +21,20 @@ export function SemiGauge({
   mutedColor,
 }) {
   const pct = Math.max(0, Math.min(1, value / Math.max(1, max)));
+  const compact = size <= 110;
   const r = (size - strokeWidth) / 2;
   const cx = size / 2;
-  const cy = size / 2 + 8;
+  const cy = r + strokeWidth / 2 + 2;
+  const svgHeight = cy + strokeWidth / 2 + 2;
   const circumference = Math.PI * r;
   const dashOffset = circumference * (1 - pct);
+  const labelFontSize = compact ? Math.max(14, Math.round(size * 0.27)) : 26;
+  const subFontSize = compact ? Math.max(7.5, Math.round(size * 0.115)) : 11;
+  const overlapMargin = compact ? -Math.round(size * 0.30) : -size * 0.25;
 
   return (
     <View style={{ alignItems: 'center' }}>
-      <Svg width={size} height={size * 0.62}>
+      <Svg width={size} height={svgHeight}>
         <Path
           d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
           stroke={trackColor}
@@ -47,12 +52,14 @@ export function SemiGauge({
           fill="none"
         />
       </Svg>
-      <View style={{ marginTop: -size * 0.25, alignItems: 'center' }}>
-        <Text style={{ fontSize: 26, fontWeight: '900', color: textColor, fontVariant: ['tabular-nums'] }}>
+      <View style={{ marginTop: overlapMargin, alignItems: 'center' }}>
+        <Text style={{ fontSize: labelFontSize, lineHeight: labelFontSize + 2, fontWeight: '900', color: textColor, fontVariant: ['tabular-nums'] }}>
           {label}
         </Text>
         {subLabel ? (
-          <Text style={{ fontSize: 11, fontWeight: '700', color: mutedColor, marginTop: 2 }}>{subLabel}</Text>
+          <Text style={{ fontSize: subFontSize, fontWeight: '700', color: mutedColor, marginTop: compact ? 1 : 2, letterSpacing: compact ? 0.4 : 0 }}>
+            {subLabel}
+          </Text>
         ) : null}
       </View>
     </View>
@@ -578,36 +585,44 @@ export function AreaTrendChart({
             );
           })}
 
-        {/* Aligned X-Axis Tick Labels */}
-        {p1All.map((pt) =>
-          pt.tickLabel ? (
-            <SvgText
-              key={`lbl-${pt.idx}`}
-              x={pt.x}
-              y={height - 8}
-              textAnchor={
-                pt.idx === 0
-                  ? 'start'
-                  : pt.idx === p1All.length - 1
-                    ? 'end'
-                    : 'middle'
+        {/* Aligned X-Axis Tick Labels (collision-free on compact viewports) */}
+        {(() => {
+          const minGapPx = 38;
+          const lastX = p1All.length ? p1All[p1All.length - 1].x : 0;
+          let prevShownX = -999;
+          return p1All.map((pt) => {
+            if (!pt.tickLabel) return null;
+            const isFirst = pt.idx === 0;
+            const isLast = pt.idx === p1All.length - 1;
+            if (!isFirst && !isLast) {
+              if (pt.x - prevShownX < minGapPx || lastX - pt.x < 44) {
+                return null;
               }
-              fontSize="10"
-              fontWeight={pt.idx === safeIdx || pt.tickLabel === 'Today' ? '800' : '600'}
-              fill={
-                pt.idx === safeIdx
-                  ? showTotal
-                    ? isPointBreached(pt.idx) && breachColor
-                      ? breachColor
-                      : primaryColor
-                    : dailyStrokeColor
-                  : theme.textMuted
-              }
-            >
-              {pt.tickLabel}
-            </SvgText>
-          ) : null
-        )}
+            }
+            prevShownX = pt.x;
+            return (
+              <SvgText
+                key={`lbl-${pt.idx}`}
+                x={pt.x}
+                y={height - 8}
+                textAnchor={isFirst ? 'start' : isLast ? 'end' : 'middle'}
+                fontSize="10"
+                fontWeight={pt.idx === safeIdx || pt.tickLabel === 'Today' ? '800' : '600'}
+                fill={
+                  pt.idx === safeIdx
+                    ? showTotal
+                      ? isPointBreached(pt.idx) && breachColor
+                        ? breachColor
+                        : primaryColor
+                      : dailyStrokeColor
+                    : theme.textMuted
+                }
+              >
+                {pt.tickLabel}
+              </SvgText>
+            );
+          });
+        })()}
       </Svg>
 
       {/* Native Pressable hit columns overlaid cleanly (avoids SVG responder warnings on React 19 Web) */}

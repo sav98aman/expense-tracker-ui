@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { BottomSheet } from '../components/BottomSheet';
 import { api } from '../services/api';
+import { buildApiUrl, ENDPOINTS } from '../config/endpoints';
 import { formatMoney } from '../utils/format';
 import { RADII, useResponsive, webCursor } from '../theme';
 import {
@@ -48,14 +49,21 @@ export function AdminScreen({ theme, currentUid, settings }) {
   const [planDesc, setPlanDesc] = useState('');
   const [planPriceInr, setPlanPriceInr] = useState('');
   const [planPriceUsd, setPlanPriceUsd] = useState('');
+  const [planDurationDays, setPlanDurationDays] = useState('30');
+  const [planBillingCycle, setPlanBillingCycle] = useState('MONTHLY');
   const [planFeaturesText, setPlanFeaturesText] = useState('');
   const [planRecommended, setPlanRecommended] = useState(false);
   const [planActive, setPlanActive] = useState(true);
+  const [planOfferActive, setPlanOfferActive] = useState(false);
+  const [planDiscountPercent, setPlanDiscountPercent] = useState('0');
+  const [planOfferLabel, setPlanOfferLabel] = useState('');
+  const [planOfferExpiresAt, setPlanOfferExpiresAt] = useState('');
   const [savingMeta, setSavingMeta] = useState(false);
 
   // App Version rollout policy state
   const [policies, setPolicies] = useState([]);
-  const [verPlatform, setVerPlatform] = useState('all');
+  const [releaseHistory, setReleaseHistory] = useState([]);
+  const [verPlatform, setVerPlatform] = useState('android');
   const [verLatest, setVerLatest] = useState('1.0.4');
   const [verMin, setVerMin] = useState('1.0.0');
   const [verMode, setVerMode] = useState('NONE');
@@ -65,20 +73,29 @@ export function AdminScreen({ theme, currentUid, settings }) {
   const [verUrl, setVerUrl] = useState('');
   const [verNotifyUsers, setVerNotifyUsers] = useState(false);
 
+  // Support & Careers Inbox state
+  const [inquiries, setInquiries] = useState([]);
+  const [inboxTypeFilter, setInboxTypeFilter] = useState('ALL'); // 'ALL' | 'SUPPORT' | 'CAREER'
+  const [inboxFilter, setInboxFilter] = useState('ALL');
+  const [noteDrafts, setNoteDrafts] = useState({});
+
   const { isDesktop, isWide, padX, gridGap } = useResponsive();
 
   const loadOverview = useCallback(async (targetPage = page) => {
     setLoading(true);
     setError('');
     try {
-      const [ovRes, plansRes, verRes] = await Promise.all([
+      const [ovRes, plansRes, verRes, inqRes] = await Promise.all([
         api.adminOverview(targetPage, 25),
         api.adminListPlans().catch(() => null),
         api.adminListAppVersions().catch(() => null),
+        api.adminListInquiries('').catch(() => null),
       ]);
       setOverview(ovRes);
       if (plansRes?.plans) setPlans(plansRes.plans);
       if (verRes?.policies) setPolicies(verRes.policies);
+      if (verRes?.releases) setReleaseHistory(verRes.releases);
+      if (inqRes?.inquiries) setInquiries(inqRes.inquiries);
     } catch (err) {
       setError(err.message || 'Could not load admin dashboard');
     } finally {
@@ -97,11 +114,17 @@ export function AdminScreen({ theme, currentUid, settings }) {
     setPlanName(p.name || '');
     setPlanTagline(p.tagline || '');
     setPlanDesc(p.description || '');
-    setPlanPriceInr(String(p.priceInr ?? 0));
-    setPlanPriceUsd(String(p.priceUsd ?? 0));
+    setPlanPriceInr(String(p.basePriceInr ?? p.priceInr ?? 0));
+    setPlanPriceUsd(String(p.basePriceUsd ?? p.priceUsd ?? 0));
+    setPlanDurationDays(String(p.durationDays ?? 30));
+    setPlanBillingCycle(String(p.billingCycle || 'MONTHLY'));
     setPlanFeaturesText((p.features || []).join('\n'));
     setPlanRecommended(Boolean(p.recommended));
     setPlanActive(p.active !== false);
+    setPlanOfferActive(Boolean(p.offerActive));
+    setPlanDiscountPercent(String(p.discountPercent ?? 0));
+    setPlanOfferLabel(String(p.offerLabel || ''));
+    setPlanOfferExpiresAt(p.offerExpiresAt ? String(p.offerExpiresAt).slice(0, 10) : '');
   }, [plans, selectedPlanCode]);
 
   useEffect(() => {
@@ -173,12 +196,19 @@ export function AdminScreen({ theme, currentUid, settings }) {
         .split(/\n+/)
         .map((s) => s.trim())
         .filter(Boolean);
+      const safeDisc = Math.max(0, Math.min(90, Math.round(Number(planDiscountPercent || 0))));
       await api.adminUpsertPlan(selectedPlanCode, {
         name: planName.trim(),
         tagline: planTagline.trim(),
         description: planDesc.trim(),
+        billingCycle: planBillingCycle.trim() || 'MONTHLY',
+        durationDays: Math.max(0, Number(planDurationDays || 0)),
         priceInr: Number(planPriceInr || 0),
         priceUsd: Number(planPriceUsd || 0),
+        discountPercent: safeDisc,
+        offerActive: planOfferActive && safeDisc > 0,
+        offerLabel: planOfferLabel.trim(),
+        offerExpiresAt: planOfferExpiresAt.trim(),
         features,
         recommended: planRecommended,
         active: planActive,
@@ -218,6 +248,38 @@ export function AdminScreen({ theme, currentUid, settings }) {
       setSavingMeta(false);
     }
   }
+
+  async function saveInquiryUpdate(item, nextStatus) {
+    setSavingMeta(true);
+    setError('');
+    setActionMsg('');
+    try {
+      const note =
+        noteDrafts[item.id] !== undefined ? noteDrafts[item.id] : item.adminNotes || '';
+      const updated = await api.adminUpdateInquiry(item.id, {
+        status: nextStatus || item.status,
+        adminNotes: note,
+      });
+      setInquiries((prev) => prev.map((x) => (x.id === item.id ? updated : x)));
+      setActionMsg(`Updated ${item.ticketCode} → ${updated.status}`);
+    } catch (err) {
+      setError(err.message || 'Could not update inquiry');
+    } finally {
+      setSavingMeta(false);
+    }
+  }
+
+  const visibleInquiries = useMemo(() => {
+    return inquiries.filter((x) => {
+      const isCareer = x.inquiryType === 'CAREER_APPLICATION';
+      const typeOk =
+        inboxTypeFilter === 'ALL' ||
+        (inboxTypeFilter === 'CAREER' && isCareer) ||
+        (inboxTypeFilter === 'SUPPORT' && !isCareer);
+      const statusOk = inboxFilter === 'ALL' || x.status === inboxFilter;
+      return typeOk && statusOk;
+    });
+  }, [inquiries, inboxTypeFilter, inboxFilter]);
 
   const stats = overview?.stats || {};
   const users = overview?.users || [];
@@ -277,11 +339,12 @@ export function AdminScreen({ theme, currentUid, settings }) {
           { key: 'users', label: 'Users & Audit', icon: 'people-outline' },
           { key: 'plans', label: 'Plans Catalog', icon: 'diamond-outline' },
           { key: 'rollout', label: 'App Rollout', icon: 'cloud-upload-outline' },
+          { key: 'inbox', label: `Support (${inquiries.filter((i) => i.status === 'OPEN').length})`, icon: 'mail-unread-outline' },
         ]}
         value={adminTab}
         onChange={setAdminTab}
         theme={theme}
-        style={{ marginBottom: gridGap, maxWidth: isWide ? 480 : undefined }}
+        style={{ marginBottom: gridGap, maxWidth: isWide ? 640 : undefined }}
       />
 
       {error ? (
@@ -563,7 +626,74 @@ export function AdminScreen({ theme, currentUid, settings }) {
               <InputField label="Price (INR)" keyboardType="numeric" value={planPriceInr} onChangeText={setPlanPriceInr} theme={theme} style={{ flex: 1 }} />
               <InputField label="Price (USD)" keyboardType="numeric" value={planPriceUsd} onChangeText={setPlanPriceUsd} theme={theme} style={{ flex: 1 }} />
             </View>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <InputField label="Duration (Days)" keyboardType="numeric" value={planDurationDays} onChangeText={setPlanDurationDays} theme={theme} style={{ flex: 1 }} />
+              <InputField label="Cycle (MONTHLY/QUARTERLY/HALF_YEARLY/YEARLY)" value={planBillingCycle} onChangeText={setPlanBillingCycle} autoCapitalize="characters" theme={theme} style={{ flex: 1.4 }} />
+            </View>
             <InputField label="Features (one per line)" multiline value={planFeaturesText} onChangeText={setPlanFeaturesText} theme={theme} />
+
+            {/* Admin-only Promotional Discount & Offer Controls */}
+            <View
+              style={{
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: theme.border,
+                backgroundColor: theme.surfaceAlt,
+                padding: 12,
+                gap: 10,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.text }}>
+                  Promotional Offer &amp; Discount (Admin Controlled Only)
+                </Text>
+                <Pressable onPress={() => setPlanOfferActive((v) => !v)} style={[{ flexDirection: 'row', alignItems: 'center', gap: 6 }, webCursor]}>
+                  <Ionicons name={planOfferActive ? 'checkbox' : 'square-outline'} size={18} color={theme.primary} />
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }}>Offer Active</Text>
+                </Pressable>
+              </View>
+              <View style={{ flexDirection: isWide ? 'row' : 'column', gap: 10 }}>
+                <InputField
+                  label="Promo Discount % (0-90)"
+                  keyboardType="numeric"
+                  value={planDiscountPercent}
+                  onChangeText={setPlanDiscountPercent}
+                  placeholder="0"
+                  theme={theme}
+                  style={{ flex: 0.8 }}
+                />
+                <InputField
+                  label="Offer Badge Label"
+                  value={planOfferLabel}
+                  onChangeText={setPlanOfferLabel}
+                  placeholder="e.g. LAUNCH 25% OFF"
+                  theme={theme}
+                  style={{ flex: 1.4 }}
+                />
+                <InputField
+                  label="Offer Expires (YYYY-MM-DD or blank)"
+                  value={planOfferExpiresAt}
+                  onChangeText={setPlanOfferExpiresAt}
+                  placeholder="2026-12-31"
+                  theme={theme}
+                  style={{ flex: 1.1 }}
+                />
+              </View>
+              {(() => {
+                const baseVal = Number(planPriceInr || 0);
+                const dVal = planOfferActive ? Math.max(0, Math.min(90, Math.round(Number(planDiscountPercent || 0)))) : 0;
+                const effVal = dVal > 0 && baseVal > 0 ? Math.max(1, Math.round(baseVal * ((100 - dVal) / 100))) : baseVal;
+                const monthsEst = Math.max(1, Math.round(Number(planDurationDays || 30) / 30));
+                return (
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: dVal > 0 ? theme.emerald : theme.textMuted }}>
+                    Live Server Checkout Preview: Base ₹{baseVal.toLocaleString('en-IN')}
+                    {dVal > 0 ? ` → Promo ₹${effVal.toLocaleString('en-IN')} (${dVal}% OFF)` : ''}
+                    {baseVal > 0 ? ` • ~₹${Math.round(effVal / monthsEst)}/mo` : ''}
+                  </Text>
+                );
+              })()}
+            </View>
+
             <View style={{ flexDirection: 'row', gap: 16 }}>
               <Pressable onPress={() => setPlanRecommended((v) => !v)} style={[{ flexDirection: 'row', alignItems: 'center', gap: 6 }, webCursor]}>
                 <Ionicons name={planRecommended ? 'checkbox' : 'square-outline'} size={18} color={theme.primary} />
@@ -577,7 +707,7 @@ export function AdminScreen({ theme, currentUid, settings }) {
             <AppButton title="Save Plan to Catalog" variant="emerald" loading={savingMeta} onPress={savePlanCatalog} theme={theme} />
           </View>
         </Card>
-      ) : (
+      ) : adminTab === 'rollout' ? (
         <Card theme={theme}>
           <SectionHeader
             title="Global App Version & Staged Rollout"
@@ -717,7 +847,281 @@ export function AdminScreen({ theme, currentUid, settings }) {
             ) : null}
 
             <AppButton title="Publish Rollout Policy" variant="emerald" loading={savingMeta} onPress={saveRolloutPolicy} theme={theme} />
+
+            {/* Branded Public Alias Endpoints */}
+            <View
+              style={{
+                padding: 12,
+                borderRadius: RADII.md,
+                backgroundColor: theme.surfaceAlt,
+                borderWidth: 1,
+                borderColor: theme.border,
+                gap: 6,
+                marginTop: 6,
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
+                Public Branded Download Aliases (Share These — GitHub URL Stays Hidden)
+              </Text>
+              <Text style={{ fontSize: 11, color: theme.textMuted }}>
+                Android Latest: {buildApiUrl(ENDPOINTS.APP.DOWNLOAD('android'))}
+              </Text>
+              <Text style={{ fontSize: 11, color: theme.textMuted }}>
+                iOS Latest: {buildApiUrl(ENDPOINTS.APP.DOWNLOAD('ios'))}
+              </Text>
+              <Text style={{ fontSize: 11, color: theme.textMuted }}>
+                Web Live (Always Updated): {buildApiUrl(ENDPOINTS.APP.DOWNLOAD('web'))}
+              </Text>
+            </View>
+
+            {/* Maintained Version History */}
+            {releaseHistory.length > 0 ? (
+              <View style={{ marginTop: 8 }}>
+                <Text style={[styles.label, { color: theme.textMuted, marginBottom: 6 }]}>
+                  Maintained Version History ({releaseHistory.length})
+                </Text>
+                <View style={{ gap: 8 }}>
+                  {releaseHistory.slice(0, 12).map((rel) => (
+                    <View
+                      key={rel.id || `${rel.platform}-${rel.version}`}
+                      style={{
+                        padding: 10,
+                        borderRadius: RADII.md,
+                        backgroundColor: theme.surfaceAlt,
+                        borderWidth: 1,
+                        borderColor: theme.border,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
+                          {String(rel.platform || '').toUpperCase()} • {rel.version === 'live' ? 'Live (Always Updated)' : `v${rel.version}`}
+                        </Text>
+                        {rel.releaseNotes ? (
+                          <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 2 }} numberOfLines={2}>
+                            {rel.releaseNotes}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <Badge
+                        label={rel.updateMode || 'NONE'}
+                        tone={rel.updateMode === 'FORCE' ? 'rose' : rel.updateMode === 'SOFT' ? 'amber' : 'primary'}
+                        theme={theme}
+                      />
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
           </View>
+        </Card>
+      ) : (
+        <Card theme={theme}>
+          <SectionHeader
+            title="Customer Issues, Enquiries & Career Inbox"
+            subtitle="Filter support tickets or candidate applications, update hiring stages, and post replies"
+            theme={theme}
+          />
+          <View style={[styles.chipRow, { marginBottom: 8 }]}>
+            {[
+              { key: 'ALL', label: `All (${inquiries.length})` },
+              { key: 'SUPPORT', label: `Customer Issues (${inquiries.filter((i) => i.inquiryType !== 'CAREER_APPLICATION').length})` },
+              { key: 'CAREER', label: `Career Applications (${inquiries.filter((i) => i.inquiryType === 'CAREER_APPLICATION').length})` },
+            ].map((t) => {
+              const active = inboxTypeFilter === t.key;
+              return (
+                <Pressable
+                  key={t.key}
+                  onPress={() => setInboxTypeFilter(t.key)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? theme.indigo : theme.surfaceAlt,
+                      borderColor: active ? theme.indigo : theme.border,
+                    },
+                    webCursor,
+                  ]}
+                >
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? '#fff' : theme.text }}>
+                    {t.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={styles.chipRow}>
+            {(inboxTypeFilter === 'CAREER'
+              ? ['ALL', 'OPEN', 'IN_REVIEW', 'SHORTLISTED', 'INTERVIEW', 'OFFERED', 'REJECTED']
+              : ['ALL', 'OPEN', 'IN_REVIEW', 'RESOLVED', 'CLOSED']
+            ).map((st) => {
+              const active = inboxFilter === st;
+              return (
+                <Pressable
+                  key={st}
+                  onPress={() => setInboxFilter(st)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                      borderColor: active ? theme.primary : theme.border,
+                    },
+                    webCursor,
+                  ]}
+                >
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? '#fff' : theme.text }}>
+                    {st}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {visibleInquiries.length === 0 ? (
+            <EmptyState
+              icon="mail-open-outline"
+              title="No inquiries in this view"
+              subtitle="Customer tickets, bug reports, and career applications submitted on the Web Contact & Careers pages appear here automatically."
+              theme={theme}
+            />
+          ) : (
+            <View style={{ gap: 12, marginTop: 12 }}>
+              {visibleInquiries.map((inq) => {
+                const draft =
+                  noteDrafts[inq.id] !== undefined ? noteDrafts[inq.id] : inq.adminNotes || '';
+                const stTone =
+                  ['RESOLVED', 'CLOSED', 'OFFERED', 'SHORTLISTED'].includes(inq.status)
+                    ? 'success'
+                    : inq.status === 'REJECTED'
+                      ? 'danger'
+                      : ['IN_REVIEW', 'INTERVIEW'].includes(inq.status)
+                        ? 'indigo'
+                        : 'warning';
+                const isCareer = inq.inquiryType === 'CAREER_APPLICATION';
+                return (
+                  <View
+                    key={inq.id}
+                    style={{
+                      padding: 14,
+                      borderRadius: RADII.lg,
+                      backgroundColor: theme.surfaceAlt,
+                      borderWidth: 1,
+                      borderColor: theme.border,
+                      gap: 8,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <Text style={{ fontSize: 13.5, fontWeight: '900', color: theme.text }}>
+                          {inq.ticketCode}
+                        </Text>
+                        <Badge label={inq.inquiryType} tone="primary" theme={theme} />
+                        {inq.customerStatus === 'EXISTING_USER' ? (
+                          <Badge label="EXISTING CUSTOMER" tone="indigo" theme={theme} />
+                        ) : null}
+                      </View>
+                      <Badge label={inq.status} tone={stTone} theme={theme} />
+                    </View>
+
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: theme.text }}>
+                      {inq.subject || inq.roleTitle || 'Customer Message'}
+                    </Text>
+
+                    <Text style={{ fontSize: 12, color: theme.textMuted }}>
+                      From: {inq.name} ({inq.email}{inq.phone ? ` • ${inq.phone}` : ''})
+                    </Text>
+
+                    <Text style={{ fontSize: 11.5, color: theme.textSubtle }}>
+                      Platform: {String(inq.platform || 'web').toUpperCase()}
+                      {inq.appVersion ? ` • v${inq.appVersion}` : ''}
+                      {inq.issueDate ? ` • Issue Date: ${inq.issueDate}` : ''}
+                      {inq.portfolioUrl ? ` • Link: ${inq.portfolioUrl}` : ''}
+                    </Text>
+
+                    <Text style={{ fontSize: 12.5, color: theme.text, lineHeight: 18 }}>
+                      {inq.message}
+                    </Text>
+
+                    <InputField
+                      label={isCareer ? 'Hiring Team Feedback (visible on /careers status lookup)' : 'Team Reply / Resolution Note (visible via Ticket Lookup)'}
+                      placeholder={isCareer ? 'Write interview schedule or candidate feedback...' : 'Write resolution note or next step...'}
+                      value={draft}
+                      onChangeText={(txt) => setNoteDrafts((p) => ({ ...p, [inq.id]: txt }))}
+                      theme={theme}
+                    />
+
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {isCareer ? (
+                        <>
+                          <AppButton
+                            title="Shortlist"
+                            size="sm"
+                            variant="outline"
+                            loading={savingMeta}
+                            onPress={() => saveInquiryUpdate(inq, 'SHORTLISTED')}
+                            theme={theme}
+                          />
+                          <AppButton
+                            title="Interview"
+                            size="sm"
+                            variant="secondary"
+                            loading={savingMeta}
+                            onPress={() => saveInquiryUpdate(inq, 'INTERVIEW')}
+                            theme={theme}
+                          />
+                          <AppButton
+                            title="Send Offer"
+                            size="sm"
+                            variant="emerald"
+                            loading={savingMeta}
+                            onPress={() => saveInquiryUpdate(inq, 'OFFERED')}
+                            theme={theme}
+                          />
+                          <AppButton
+                            title="Decline"
+                            size="sm"
+                            variant="dangerSoft"
+                            loading={savingMeta}
+                            onPress={() => saveInquiryUpdate(inq, 'REJECTED')}
+                            theme={theme}
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <AppButton
+                            title="In Review"
+                            size="sm"
+                            variant="outline"
+                            loading={savingMeta}
+                            onPress={() => saveInquiryUpdate(inq, 'IN_REVIEW')}
+                            theme={theme}
+                          />
+                          <AppButton
+                            title="Mark Resolved"
+                            size="sm"
+                            variant="emerald"
+                            loading={savingMeta}
+                            onPress={() => saveInquiryUpdate(inq, 'RESOLVED')}
+                            theme={theme}
+                          />
+                        </>
+                      )}
+                      <AppButton
+                        title="Save Note"
+                        size="sm"
+                        variant="secondary"
+                        loading={savingMeta}
+                        onPress={() => saveInquiryUpdate(inq, inq.status)}
+                        theme={theme}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
         </Card>
       )}
 

@@ -5,6 +5,7 @@ import {
   AppState,
   BackHandler,
   Linking,
+  PanResponder,
   Platform,
   Pressable,
   StyleSheet,
@@ -216,55 +217,78 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  const handleGoBack = useCallback(() => {
+    if (tourStepIndex !== null) {
+      setTourStepIndex(null);
+      return true;
+    }
+    if (smsDisclosureOpen) {
+      setSmsDisclosureOpen(false);
+      return true;
+    }
+    const onboardingVisible = onboardingOpen || Boolean(
+      data &&
+        activeUser?.uid &&
+        !data.user?.quickSetupDone &&
+        Number(data.settings?.MonthlySalary || 0) <= 0 &&
+        onboardingDismissedForUid !== activeUser.uid
+    );
+    if (onboardingVisible) {
+      setOnboardingOpen(false);
+      setOnboardingDismissedForUid(activeUser?.uid || 'done');
+      return true;
+    }
+    if (categoriesModalOpen) {
+      setCategoriesModalOpen(false);
+      return true;
+    }
+    if (guideOpen) {
+      setGuideOpen(false);
+      return true;
+    }
+    if (subsModalTab) {
+      setUpgradeGateNotice(null);
+      setSubsModalTab(null);
+      return true;
+    }
+    const previousTab = tabHistoryRef.current.pop();
+    if (previousTab) {
+      setTab(previousTab);
+      return true;
+    }
+    if (tab !== 'home') {
+      setTab('home');
+      return true;
+    }
+    return false;
+  }, [activeUser?.uid, categoriesModalOpen, data, guideOpen, onboardingDismissedForUid, onboardingOpen, smsDisclosureOpen, subsModalTab, tab, tourStepIndex]);
+
+  const handleGoBackRef = useRef(handleGoBack);
+  handleGoBackRef.current = handleGoBack;
+
+  const iosSwipeBackResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, gesture) => {
+          if (Platform.OS !== 'ios') return false;
+          const startedNearEdge = gesture.x0 <= 28;
+          const swipingRight = gesture.dx > 18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5;
+          return startedNearEdge && swipingRight;
+        },
+        onPanResponderRelease: (_evt, gesture) => {
+          if (gesture.dx > 65 || gesture.vx > 0.55) {
+            handleGoBackRef.current?.();
+          }
+        },
+      }),
+    []
+  );
+
   useEffect(() => {
     if (Platform.OS !== 'android') return undefined;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (tourStepIndex !== null) {
-        setTourStepIndex(null);
-        return true;
-      }
-      if (smsDisclosureOpen) {
-        setSmsDisclosureOpen(false);
-        return true;
-      }
-      const onboardingVisible = onboardingOpen || Boolean(
-        data &&
-          activeUser?.uid &&
-          !data.user?.quickSetupDone &&
-          Number(data.settings?.MonthlySalary || 0) <= 0 &&
-          onboardingDismissedForUid !== activeUser.uid
-      );
-      if (onboardingVisible) {
-        setOnboardingOpen(false);
-        setOnboardingDismissedForUid(activeUser?.uid || 'done');
-        return true;
-      }
-      if (categoriesModalOpen) {
-        setCategoriesModalOpen(false);
-        return true;
-      }
-      if (guideOpen) {
-        setGuideOpen(false);
-        return true;
-      }
-      if (subsModalTab) {
-        setUpgradeGateNotice(null);
-        setSubsModalTab(null);
-        return true;
-      }
-      const previousTab = tabHistoryRef.current.pop();
-      if (previousTab) {
-        setTab(previousTab);
-        return true;
-      }
-      if (tab !== 'home') {
-        setTab('home');
-        return true;
-      }
-      return false;
-    });
+    const subscription = BackHandler.addEventListener('hardwareBackPress', handleGoBack);
     return () => subscription.remove();
-  }, [activeUser?.uid, categoriesModalOpen, data, guideOpen, onboardingDismissedForUid, onboardingOpen, smsDisclosureOpen, subsModalTab, tab, tourStepIndex]);
+  }, [handleGoBack]);
 
   useEffect(() => {
     return subscribeAuthExpired(() => {
@@ -886,6 +910,8 @@ export default function App() {
             tab={tab}
             tabs={tabs}
             onSelectTab={navigateToTab}
+            canGoBack={tab !== 'home'}
+            onGoBack={handleGoBack}
             user={activeUser}
             dbUser={data.user}
             subscription={data.subscription}
@@ -914,7 +940,10 @@ export default function App() {
               onDismiss={() => setDismissedUpdateVer(String(appUpdate?.latestVersion || 'dismissed'))}
               theme={theme}
             />
-            <View style={{ flex: 1 }}>
+            <View
+              style={{ flex: 1 }}
+              {...(Platform.OS === 'ios' ? iosSwipeBackResponder.panHandlers : {})}
+            >
               {activeTourStep ? (
                 <View
                   style={{
