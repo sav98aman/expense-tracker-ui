@@ -309,7 +309,8 @@ export function HomeScreen({
               aspectRatio: 85.6 / 53.98,
               justifyContent: 'space-between',
               backgroundColor: theme.heroSurface || '#103A30',
-              borderColor: theme.heroBorder || '#1E4F42',
+              borderWidth: 0,
+              borderColor: 'transparent',
               borderRadius: isDesktop ? 16 : isSmallMobile ? 12 : 15,
               overflow: 'hidden',
               position: 'relative',
@@ -454,10 +455,10 @@ export function HomeScreen({
               </Pressable>
             </View>
 
-            {/* Clean 2x2 Financial Metrics Grid with Hairline Dividers */}
+            {/* Clean 2x2 Financial Metrics Grid */}
             <View style={[styles.metricsPanel, isSmallMobile && { borderRadius: 10 }]}>
               <View style={styles.metricsRow}>
-                <View style={[styles.metricsCell, styles.metricsCellLeft, isSmallMobile ? { paddingHorizontal: 7, paddingVertical: 5 } : { paddingHorizontal: 10, paddingVertical: 6.5 }]}>
+                <View style={[styles.metricsCell, isSmallMobile ? { paddingHorizontal: 7, paddingVertical: 5 } : { paddingHorizontal: 10, paddingVertical: 6.5 }]}>
                   <Text style={[styles.insetLabel, isSmallMobile && { fontSize: 7.5 }, { color: theme.heroMuted || '#C6E2D7' }]} numberOfLines={1}>
                     MONTHLY INCOME
                   </Text>
@@ -486,10 +487,8 @@ export function HomeScreen({
                 </View>
               </View>
 
-              <View style={styles.metricsDividerH} />
-
               <View style={styles.metricsRow}>
-                <View style={[styles.metricsCell, styles.metricsCellLeft, isSmallMobile ? { paddingHorizontal: 7, paddingVertical: 5 } : { paddingHorizontal: 10, paddingVertical: 6.5 }]}>
+                <View style={[styles.metricsCell, isSmallMobile ? { paddingHorizontal: 7, paddingVertical: 5 } : { paddingHorizontal: 10, paddingVertical: 6.5 }]}>
                   <Text style={[styles.insetLabel, isSmallMobile && { fontSize: 7.5 }, { color: theme.heroMuted || '#C6E2D7' }]} numberOfLines={1}>
                     INVESTED
                   </Text>
@@ -1116,9 +1115,7 @@ const styles = StyleSheet.create({
   },
   metricsPanel: {
     borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderWidth: 1,
-    borderColor: 'rgba(161, 240, 200, 0.14)',
+    backgroundColor: 'transparent',
     overflow: 'hidden',
   },
   metricsRow: {
@@ -1130,14 +1127,6 @@ const styles = StyleSheet.create({
     minWidth: 0,
     paddingHorizontal: 12,
     paddingVertical: 9,
-  },
-  metricsCellLeft: {
-    borderRightWidth: 1,
-    borderRightColor: 'rgba(161, 240, 200, 0.12)',
-  },
-  metricsDividerH: {
-    height: 1,
-    backgroundColor: 'rgba(161, 240, 200, 0.12)',
   },
   insetLabel: { fontSize: 9, fontWeight: '700', letterSpacing: 0.65 },
   insetVal: { fontSize: 13.5, fontWeight: '800', marginTop: 3, fontVariant: ['tabular-nums'] },
