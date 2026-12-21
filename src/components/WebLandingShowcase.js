@@ -1908,7 +1908,7 @@ export function WebLandingShowcase({
                   </View>
                 </View>
 
-                <View style={[styles.heroInnerGrid, { backgroundColor: theme.heroPanel, borderColor: theme.heroBorder }]}>
+                <View style={styles.heroInnerGrid}>
                   <View style={styles.heroCell}>
                     <Text style={{ fontSize: 10, fontWeight: '700', color: theme.heroMuted }}>MONTHLY INCOME</Text>
                     <Text style={{ fontSize: 15, fontWeight: '900', color: '#FFFFFF', marginTop: 3 }}>₹75,000</Text>
@@ -2602,7 +2602,7 @@ export function WebLandingShowcase({
                 </View>
               </View>
 
-              <View style={[styles.heroInnerGrid, { backgroundColor: theme.heroPanel, borderColor: theme.heroBorder }]}>
+              <View style={styles.heroInnerGrid}>
                 <View style={styles.heroCell}>
                   <Text style={{ fontSize: 10, fontWeight: '700', color: theme.heroMuted }}>SPEND RATIO</Text>
                   <Text style={{ fontSize: isWide ? 15 : 13.5, fontWeight: '900', color: '#FFFFFF', marginTop: 3 }}>
@@ -2901,7 +2901,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     borderRadius: RADII.lg,
-    borderWidth: 1,
     padding: 13,
     gap: 12,
   },
