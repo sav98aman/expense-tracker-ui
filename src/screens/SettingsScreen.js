@@ -1365,7 +1365,7 @@ export function SettingsScreen({
         paddingBottom: isWide ? 40 : 104,
       }}
     >
-      {!isWide ? <Text style={[styles.title, { color: theme.text }]}>Profile &amp; Settings</Text> : null}
+      {/* Header hidden on mobile since AppShell top bar already displays Settings */}
 
       {isWide ? (
         <View style={{ flexDirection: 'row', gap: gridGap, alignItems: 'flex-start' }}>

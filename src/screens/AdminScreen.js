@@ -30,6 +30,88 @@ import {
   StatTile,
 } from '../components/ui/AppPrimitives';
 
+function isAndroidApkLink(url) {
+  const value = String(url || '').trim().toLowerCase();
+  return value.includes('/download/android') || /\.apk([?#].*)?$/.test(value);
+}
+
+function isDirectHttpsApkUrl(url) {
+  const value = String(url || '').trim().toLowerCase();
+  return value.startsWith('https://') && /\.apk([?#].*)?$/.test(value);
+}
+
+function versionCompare(left, right) {
+  const parse = (value) => (String(value || '').match(/\d+/g) || []).map(Number);
+  const a = parse(left);
+  const b = parse(right);
+  for (let i = 0; i < 3; i += 1) {
+    const delta = (a[i] || 0) - (b[i] || 0);
+    if (delta) return delta > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+function getRolloutLinkError(platform, mode, minVersion, maxVersion, androidUrl, iosUrl, webUrl) {
+  const minVal = String(minVersion || '').trim();
+  const maxVal = String(maxVersion || '').trim();
+  if (maxVal && versionCompare(maxVal, minVal || '1.0.0') < 0) {
+    return 'Max Supported Version cannot be lower than Min Supported Version.';
+  }
+
+  const aUrl = String(androidUrl || '').trim();
+  const iUrl = String(iosUrl || '').trim();
+  const wUrl = String(webUrl || '').trim();
+  const rolloutCanPrompt = mode !== 'NONE' || versionCompare(minVal, '1.0.0') > 0;
+
+  if (platform === 'android') {
+    if (aUrl && !isDirectHttpsApkUrl(aUrl)) {
+      return 'Use a direct HTTPS URL ending in .apk for Android.';
+    }
+    return rolloutCanPrompt && !aUrl
+      ? 'Paste the direct HTTPS .apk URL before enabling an Android soft or forced rollout.'
+      : '';
+  }
+  if (platform === 'web') {
+    return wUrl && (!/^https:\/\//i.test(wUrl) || isAndroidApkLink(wUrl))
+      ? 'Use an HTTPS website URL for the Web download target.'
+      : '';
+  }
+  if (platform === 'ios') {
+    if (isAndroidApkLink(iUrl)) {
+      return 'iOS cannot install an Android APK. Add an App Store, TestFlight, or signed iOS install link.';
+    }
+    const lowerIos = iUrl.toLowerCase();
+    if (lowerIos.includes('/download/ios') || lowerIos.includes('/app/download/ios') || lowerIos.includes('/download/android')) {
+      return 'The branded download alias cannot be used as its own update source. Add the actual iOS install link.';
+    }
+    if (iUrl && !/^https:\/\//i.test(iUrl)) {
+      return 'Use an HTTPS App Store, TestFlight, or signed iOS install link.';
+    }
+    return rolloutCanPrompt && !/^https:\/\//i.test(iUrl)
+      ? 'Add a valid HTTPS iOS install link before enabling an iOS soft or forced update.'
+      : '';
+  }
+  if (platform === 'all') {
+    if (aUrl && !isDirectHttpsApkUrl(aUrl)) {
+      return 'Android link must be a direct HTTPS URL ending in .apk.';
+    }
+    if (isAndroidApkLink(iUrl)) {
+      return 'iOS link cannot point to an Android .apk file. Add an App Store, TestFlight, or iOS install link.';
+    }
+    const lowerIos = iUrl.toLowerCase();
+    if (lowerIos.includes('/download/ios') || lowerIos.includes('/app/download/ios') || lowerIos.includes('/download/android')) {
+      return 'iOS link cannot point to the branded download alias itself.';
+    }
+    if (iUrl && !/^https:\/\//i.test(iUrl)) {
+      return 'iOS link must be a valid HTTPS URL (App Store / TestFlight / IPA).';
+    }
+    if (rolloutCanPrompt && (!isDirectHttpsApkUrl(aUrl) || !/^https:\/\//i.test(iUrl))) {
+      return 'An ALL rollout requires BOTH a direct Android .apk link and a valid HTTPS iOS install link.';
+    }
+  }
+  return '';
+}
+
 export function AdminScreen({ theme, currentUid, settings }) {
   const [adminTab, setAdminTab] = useState('users'); // 'users' | 'plans' | 'rollout'
   const [overview, setOverview] = useState(null);
@@ -64,14 +146,26 @@ export function AdminScreen({ theme, currentUid, settings }) {
   const [policies, setPolicies] = useState([]);
   const [releaseHistory, setReleaseHistory] = useState([]);
   const [verPlatform, setVerPlatform] = useState('android');
-  const [verLatest, setVerLatest] = useState('1.0.4');
+  const [verLatest, setVerLatest] = useState('1.0.7');
   const [verMin, setVerMin] = useState('1.0.0');
+  const [verMax, setVerMax] = useState('');
   const [verMode, setVerMode] = useState('NONE');
-  const [verRollout, setVerRollout] = useState('10');
+  const [verRollout, setVerRollout] = useState('100');
   const [verTitle, setVerTitle] = useState('Update Available');
   const [verMsg, setVerMsg] = useState('Please update Finley for improvements and bug fixes.');
   const [verUrl, setVerUrl] = useState('');
+  const [verAndroidUrl, setVerAndroidUrl] = useState('');
+  const [verIosUrl, setVerIosUrl] = useState('');
   const [verNotifyUsers, setVerNotifyUsers] = useState(false);
+  const rolloutLinkError = getRolloutLinkError(
+    verPlatform,
+    verMode,
+    verMin,
+    verMax,
+    verAndroidUrl,
+    verIosUrl,
+    verUrl
+  );
 
   // Support & Careers Inbox state
   const [inquiries, setInquiries] = useState([]);
@@ -128,15 +222,33 @@ export function AdminScreen({ theme, currentUid, settings }) {
   }, [plans, selectedPlanCode]);
 
   useEffect(() => {
-    const pol = policies.find((x) => x.platform === verPlatform) || policies[0];
-    if (!pol) return;
-    setVerLatest(pol.latestVersion || '1.0.4');
+    const pol = policies.find((x) => x.platform === verPlatform);
+    const androidPol = policies.find((x) => x.platform === 'android');
+    const iosPol = policies.find((x) => x.platform === 'ios');
+    if (!pol) {
+      setVerLatest(verPlatform === 'android' || verPlatform === 'ios' || verPlatform === 'all' ? '1.0.7' : '1.0.0');
+      setVerMin('1.0.0');
+      setVerMax('');
+      setVerMode('NONE');
+      setVerRollout('100');
+      setVerTitle('Update Available');
+      setVerMsg('Please update Finley for improvements and bug fixes.');
+      setVerUrl('');
+      setVerAndroidUrl(androidPol?.androidStoreUrl || androidPol?.storeUrl || '');
+      setVerIosUrl(iosPol?.iosStoreUrl || iosPol?.storeUrl || '');
+      setVerNotifyUsers(false);
+      return;
+    }
+    setVerLatest(pol.latestVersion || (verPlatform === 'android' || verPlatform === 'ios' || verPlatform === 'all' ? '1.0.7' : '1.0.0'));
     setVerMin(pol.minSupportedVersion || '1.0.0');
+    setVerMax(pol.maxSupportedVersion || '');
     setVerMode(pol.updateMode || 'NONE');
     setVerRollout(String(pol.rolloutPercent ?? 100));
     setVerTitle(pol.updateTitle || 'Update Available');
     setVerMsg(pol.updateMessage || '');
     setVerUrl(pol.storeUrl || '');
+    setVerAndroidUrl(pol.androidStoreUrl || (verPlatform === 'android' ? pol.storeUrl : androidPol?.androidStoreUrl || androidPol?.storeUrl) || '');
+    setVerIosUrl(pol.iosStoreUrl || (verPlatform === 'ios' ? pol.storeUrl : iosPol?.iosStoreUrl || iosPol?.storeUrl) || '');
   }, [policies, verPlatform]);
 
   async function toggleRole(u) {
@@ -223,6 +335,10 @@ export function AdminScreen({ theme, currentUid, settings }) {
   }
 
   async function saveRolloutPolicy() {
+    if (rolloutLinkError) {
+      setError(rolloutLinkError);
+      return;
+    }
     setSavingMeta(true);
     setError('');
     setActionMsg('');
@@ -231,11 +347,21 @@ export function AdminScreen({ theme, currentUid, settings }) {
         platform: verPlatform,
         latestVersion: verLatest.trim(),
         minSupportedVersion: verMin.trim(),
+        maxSupportedVersion: verMax.trim(),
         updateMode: verMode,
         rolloutPercent: Math.max(0, Math.min(100, Number(verRollout || 0))),
         updateTitle: verTitle.trim(),
         updateMessage: verMsg.trim(),
-        storeUrl: verUrl.trim(),
+        storeUrl:
+          verPlatform === 'android'
+            ? verAndroidUrl.trim()
+            : verPlatform === 'ios'
+              ? verIosUrl.trim()
+              : verPlatform === 'web'
+                ? verUrl.trim()
+                : '',
+        androidStoreUrl: verPlatform === 'android' || verPlatform === 'all' ? verAndroidUrl.trim() : '',
+        iosStoreUrl: verPlatform === 'ios' || verPlatform === 'all' ? verIosUrl.trim() : '',
         notifyUsers: verMode !== 'NONE' && verNotifyUsers,
       });
       const pushNote = res?.pushedUsers > 0 ? ` • Sent push alert to ${res.pushedUsers} user(s)` : '';
@@ -716,12 +842,17 @@ export function AdminScreen({ theme, currentUid, settings }) {
           />
           <Text style={[styles.label, { color: theme.textMuted }]}>Target Platform</Text>
           <View style={styles.chipRow}>
-            {['all', 'android', 'ios', 'web'].map((pf) => {
-              const active = verPlatform === pf;
+            {[
+              { key: 'all', label: 'ALL (Android + iOS)' },
+              { key: 'android', label: 'ANDROID' },
+              { key: 'ios', label: 'IOS' },
+              { key: 'web', label: 'WEB' },
+            ].map((item) => {
+              const active = verPlatform === item.key;
               return (
                 <Pressable
-                  key={pf}
-                  onPress={() => setVerPlatform(pf)}
+                  key={item.key}
+                  onPress={() => setVerPlatform(item.key)}
                   style={[
                     styles.chip,
                     {
@@ -732,7 +863,7 @@ export function AdminScreen({ theme, currentUid, settings }) {
                   ]}
                 >
                   <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#fff' : theme.text }}>
-                    {pf.toUpperCase()}
+                    {item.label}
                   </Text>
                 </Pressable>
               );
@@ -742,7 +873,8 @@ export function AdminScreen({ theme, currentUid, settings }) {
           <View style={{ gap: 12, marginTop: 12 }}>
             <View style={{ flexDirection: isWide ? 'row' : 'column', gap: 10 }}>
               <InputField label="Latest Version" value={verLatest} onChangeText={setVerLatest} theme={theme} style={{ flex: 1 }} />
-              <InputField label="Min Supported Version (Force Update below)" value={verMin} onChangeText={setVerMin} theme={theme} style={{ flex: 1 }} />
+              <InputField label="Min Supported Version (Force below)" value={verMin} onChangeText={setVerMin} theme={theme} style={{ flex: 1 }} />
+              <InputField label="Max Supported Version (Optional)" placeholder="e.g. 2.0.0" value={verMax} onChangeText={setVerMax} theme={theme} style={{ flex: 1 }} />
             </View>
 
             <View>
@@ -802,17 +934,50 @@ export function AdminScreen({ theme, currentUid, settings }) {
 
             <InputField label="Prompt Title" value={verTitle} onChangeText={setVerTitle} theme={theme} />
             <InputField label="Prompt Message" multiline value={verMsg} onChangeText={setVerMsg} theme={theme} />
-            <View>
-              <InputField
-                label="Direct APK Download URL (.apk) / Store Link"
-                placeholder="https://github.com/<user>/<repo>/releases/download/v1.0.5/finley.apk"
-                value={verUrl}
-                onChangeText={setVerUrl}
-                theme={theme}
-              />
-              <Text style={{ fontSize: 11, color: theme.textSubtle, marginTop: 4, lineHeight: 16 }}>
-                Direct HTTPS .apk links (e.g. GitHub Releases) download & install inside the Android app without Play Store.
-              </Text>
+            <View style={{ gap: 10 }}>
+              {(verPlatform === 'android' || verPlatform === 'all') ? (
+                <InputField
+                  label="Android APK Download URL (.apk)"
+                  placeholder="https://github.com/sav98aman/finley-releases/releases/download/newest/finley.apk"
+                  value={verAndroidUrl}
+                  onChangeText={setVerAndroidUrl}
+                  theme={theme}
+                />
+              ) : null}
+
+              {(verPlatform === 'ios' || verPlatform === 'all') ? (
+                <InputField
+                  label="iOS Install Link (App Store / TestFlight / IPA)"
+                  placeholder="https://testflight.apple.com/join/..."
+                  value={verIosUrl}
+                  onChangeText={setVerIosUrl}
+                  theme={theme}
+                />
+              ) : null}
+
+              {verPlatform === 'web' ? (
+                <InputField
+                  label="Web App URL"
+                  placeholder="https://livegmp.com"
+                  value={verUrl}
+                  onChangeText={setVerUrl}
+                  theme={theme}
+                />
+              ) : null}
+
+              {rolloutLinkError ? (
+                <AlertBanner tone="error" text={rolloutLinkError} theme={theme} />
+              ) : (
+                <Text style={{ fontSize: 11, color: theme.textSubtle, lineHeight: 16 }}>
+                  {verPlatform === 'all'
+                    ? 'Android users receive the .apk link and iOS users receive the iOS link—never mixed. Each platform keeps a 3-slot rolling window (Newest → Past → Stable).'
+                    : verPlatform === 'android'
+                      ? 'Paste a direct HTTPS URL ending in .apk. Only Android users get this link.'
+                      : verPlatform === 'ios'
+                        ? 'Paste an HTTPS App Store, TestFlight, or signed iOS install link. Only iOS users get this link.'
+                        : 'Web always opens the live Finley website.'}
+                </Text>
+              )}
             </View>
 
             {verMode !== 'NONE' ? (
@@ -846,7 +1011,14 @@ export function AdminScreen({ theme, currentUid, settings }) {
               </View>
             ) : null}
 
-            <AppButton title="Publish Rollout Policy" variant="emerald" loading={savingMeta} onPress={saveRolloutPolicy} theme={theme} />
+            <AppButton
+              title="Publish Rollout Policy"
+              variant="emerald"
+              loading={savingMeta}
+              disabled={Boolean(rolloutLinkError)}
+              onPress={saveRolloutPolicy}
+              theme={theme}
+            />
 
             {/* Branded Public Alias Endpoints */}
             <View
@@ -867,10 +1039,10 @@ export function AdminScreen({ theme, currentUid, settings }) {
                 Android Latest: {buildApiUrl(ENDPOINTS.APP.DOWNLOAD('android'))}
               </Text>
               <Text style={{ fontSize: 11, color: theme.textMuted }}>
-                iOS Latest: {buildApiUrl(ENDPOINTS.APP.DOWNLOAD('ios'))}
+                iOS App / Web Fallback: {buildApiUrl(ENDPOINTS.APP.DOWNLOAD('ios'))}
               </Text>
               <Text style={{ fontSize: 11, color: theme.textMuted }}>
-                Web Live (Always Updated): {buildApiUrl(ENDPOINTS.APP.DOWNLOAD('web'))}
+                iPhone Web App / Web Live: {buildApiUrl(ENDPOINTS.APP.DOWNLOAD('web'))}
               </Text>
             </View>
 
@@ -906,11 +1078,24 @@ export function AdminScreen({ theme, currentUid, settings }) {
                           </Text>
                         ) : null}
                       </View>
-                      <Badge
-                        label={rel.updateMode || 'NONE'}
-                        tone={rel.updateMode === 'FORCE' ? 'rose' : rel.updateMode === 'SOFT' ? 'amber' : 'primary'}
-                        theme={theme}
-                      />
+                      <View style={{ alignItems: 'flex-end', gap: 5 }}>
+                        <Badge
+                          label={rel.releaseChannel || 'Stable'}
+                          tone={
+                            rel.releaseChannel === 'Newest'
+                              ? 'success'
+                              : rel.releaseChannel === 'Past'
+                                ? 'warning'
+                                : 'primary'
+                          }
+                          theme={theme}
+                        />
+                        <Badge
+                          label={rel.updateMode || 'NONE'}
+                          tone={rel.updateMode === 'FORCE' ? 'rose' : rel.updateMode === 'SOFT' ? 'amber' : 'primary'}
+                          theme={theme}
+                        />
+                      </View>
                     </View>
                   ))}
                 </View>

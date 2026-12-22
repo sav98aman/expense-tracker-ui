@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ENV_CONFIG } from '../config/env';
 import { RADII, webCursor } from '../theme';
 import {
+  isCompatibleAppUpdateUrl,
   isDirectApkDownloadUrl,
   isInAppApkUpdaterSupported,
   openInstallUnknownAppsSettings,
@@ -36,7 +37,8 @@ export function AppUpdateActionContent({ appUpdate, force = false, onDismiss, th
     setErrorMsg('');
   }, [appUpdate?.latestVersion, appUpdate?.storeUrl]);
 
-  const updateUrl = String(appUpdate?.storeUrl || '').trim();
+  const rawUpdateUrl = String(appUpdate?.storeUrl || '').trim();
+  const updateUrl = isCompatibleAppUpdateUrl(rawUpdateUrl) ? rawUpdateUrl : '';
   const canInAppApk = isInAppApkUpdaterSupported() && isDirectApkDownloadUrl(updateUrl);
 
   async function handleStartUpdate() {

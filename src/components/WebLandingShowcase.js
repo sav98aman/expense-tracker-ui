@@ -469,9 +469,12 @@ export function WebDownloadHubCard({
 
     return {
       android: {
-        latestVersion: androidEntry.latestVersion || ENV_CONFIG.appVersion || '1.0.5',
+        latestVersion: androidEntry.latestVersion || ENV_CONFIG.appVersion || '1.0.7',
         available: androidEntry.available !== false,
-        downloadUrl: androidEntry.downloadUrl || resolveFallbackAlias('android'),
+        downloadUrl:
+          androidEntry.available === false
+            ? ''
+            : androidEntry.downloadUrl || resolveFallbackAlias('android'),
         aliasPath: androidEntry.downloadAliasPath || '/download/android',
         releaseNotes:
           androidEntry.releaseNotes ||
@@ -479,7 +482,7 @@ export function WebDownloadHubCard({
         versions: Array.isArray(androidEntry.versions) ? androidEntry.versions : [],
       },
       ios: {
-        latestVersion: iosEntry.latestVersion || '1.0.0',
+        latestVersion: iosEntry.latestVersion || ENV_CONFIG.appVersion || '1.0.7',
         available: Boolean(iosEntry.available),
         downloadUrl: iosEntry.available
           ? iosEntry.downloadUrl || resolveFallbackAlias('ios')
@@ -624,6 +627,7 @@ export function WebDownloadHubCard({
         >
           <Pressable
             onPress={() => openDownloadUrl(platforms.android.downloadUrl)}
+            disabled={!platforms.android.available}
             style={[
               {
                 flexDirection: 'row',
@@ -633,13 +637,16 @@ export function WebDownloadHubCard({
                 paddingHorizontal: 16,
                 paddingVertical: 10,
                 borderRadius: 99,
+                opacity: platforms.android.available ? 1 : 0.55,
               },
               webCursor,
             ]}
           >
             <Ionicons name="logo-android" size={15} color="#FFFFFF" />
             <Text style={{ fontSize: 12.5, fontWeight: '600', color: '#FFFFFF' }}>
-              Android APK (v{platforms.android.latestVersion})
+              {platforms.android.available
+                ? `Android APK (v${platforms.android.latestVersion})`
+                : 'Android APK not available'}
             </Text>
           </Pressable>
 

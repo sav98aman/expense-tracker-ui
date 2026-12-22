@@ -19,6 +19,7 @@ import { StatusBar } from 'expo-status-bar';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { ENV_CONFIG } from './src/config/env';
 import { APP_VERSION, api } from './src/services/api';
+import { isCompatibleAppUpdateUrl } from './src/services/appUpdater';
 import { auth, isFirebaseConfigured } from './src/services/firebase';
 import {
   clearSession,
@@ -812,7 +813,10 @@ export default function App() {
   }
 
   const appUpdate = data?.appUpdate || startupUpdate;
-  const forceUpdateBlocked = Boolean(appUpdate?.updateRequired && appUpdate?.updateType === 'FORCE');
+  const updateLinkReady = isCompatibleAppUpdateUrl(appUpdate?.storeUrl, Platform.OS);
+  const forceUpdateBlocked = Boolean(
+    appUpdate?.updateRequired && appUpdate?.updateType === 'FORCE' && updateLinkReady
+  );
 
   if (!splashReady || !sessionLoaded || activeUser === undefined || (activeUser && !data && !error)) {
     return (
@@ -934,6 +938,7 @@ export default function App() {
               visible={Boolean(
                 appUpdate?.updateRequired
                   && appUpdate?.updateType === 'SOFT'
+                  && updateLinkReady
                   && dismissedUpdateVer !== String(appUpdate?.latestVersion || 'dismissed')
               )}
               appUpdate={appUpdate}

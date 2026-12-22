@@ -11,11 +11,15 @@ export function isDirectApkDownloadUrl(url) {
   if (!raw.startsWith('http://') && !raw.startsWith('https://')) return false;
   return (
     /\.apk(\?|#|$)/i.test(raw) ||
-    raw.includes('/download/android') ||
-    raw.includes('/releases/download/') ||
-    raw.includes('download=1') ||
-    raw.includes('export=download')
+    raw.includes('/download/android')
   );
+}
+
+export function isCompatibleAppUpdateUrl(url, platform = Platform.OS) {
+  const raw = String(url || '').trim();
+  if (!/^https:\/\//i.test(raw)) return false;
+  if (platform === 'ios') return !isDirectApkDownloadUrl(raw);
+  return platform === 'android' || platform === 'web';
 }
 
 export async function canInstallUnknownApps() {
@@ -38,8 +42,14 @@ export async function openInstallUnknownAppsSettings() {
  */
 export async function performInAppOrBrowserUpdate(url, onProgress) {
   const cleanUrl = String(url || '').trim();
-  if (!cleanUrl) {
-    return { ok: false, error: 'Update link has not been configured yet.' };
+  if (!isCompatibleAppUpdateUrl(cleanUrl)) {
+    return {
+      ok: false,
+      error:
+        Platform.OS === 'ios' && isDirectApkDownloadUrl(cleanUrl)
+          ? 'This Android APK link cannot update an iPhone.'
+          : 'A valid HTTPS update link has not been configured.',
+    };
   }
 
   if (!isInAppApkUpdaterSupported() || !isDirectApkDownloadUrl(cleanUrl)) {
