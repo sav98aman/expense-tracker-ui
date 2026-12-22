@@ -632,7 +632,7 @@ export function SubscriptionsHubModal({
             styles.wrap,
             { backgroundColor: theme.bg },
             isWide && {
-              maxWidth: 940,
+              maxWidth: 1080,
               width: '100%',
               maxHeight: '90%',
               borderRadius: RADII.xl,
@@ -1144,7 +1144,7 @@ export function SubscriptionsHubModal({
                           key={p.code}
                           theme={theme}
                           style={[
-                            isWide ? { flex: 1, minWidth: 260 } : undefined,
+                            isWide ? { flexGrow: 1, flexBasis: '31%', minWidth: 270 } : undefined,
                             {
                               borderWidth: isRecommended ? 2 : 1,
                               borderColor: isRecommended
@@ -2007,7 +2007,7 @@ const styles = StyleSheet.create({
   chip: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 99, borderWidth: 1 },
   actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   twoColGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  plansGridWide: { flexDirection: 'row', gap: 12, alignItems: 'stretch' },
+  plansGridWide: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'stretch' },
   checkoutCard: {
     borderWidth: 1,
     borderRadius: 16,
