@@ -187,6 +187,62 @@ export function AdminScreen({ theme, currentUid, settings }) {
   const [userDetailLoading, setUserDetailLoading] = useState(false);
   const [userDetail, setUserDetail] = useState(null);
   const [detailShowAllOrders, setDetailShowAllOrders] = useState(false);
+  const [planModalUser, setPlanModalUser] = useState(null);
+  const [planDraftCode, setPlanDraftCode] = useState('PRO_MONTHLY');
+  const [planDraftStatus, setPlanDraftStatus] = useState('ACTIVE');
+  const [planDraftDays, setPlanDraftDays] = useState('30');
+  const [savingUserPlan, setSavingUserPlan] = useState(false);
+
+  const openPlanManager = useCallback((u) => {
+    if (!u) return;
+    const currentPlan = u.subscriptionPlan || u.planCode || 'FREE';
+    const currentStatus = u.subscriptionStatus || u.status || 'ACTIVE';
+    setPlanModalUser(u);
+    setPlanDraftCode(currentPlan);
+    setPlanDraftStatus(currentStatus);
+    setPlanDraftDays(
+      currentPlan === 'PRO_YEARLY'
+        ? '365'
+        : currentPlan === 'PRO_HALF_YEARLY'
+          ? '180'
+          : currentPlan === 'PRO_QUARTERLY'
+            ? '90'
+            : '30'
+    );
+  }, []);
+
+  const handleSaveUserPlan = useCallback(async () => {
+    if (!planModalUser) return;
+    setSavingUserPlan(true);
+    try {
+      const days = Math.max(1, parseInt(planDraftDays, 10) || 30);
+      await api.adminSetUserSubscription(planModalUser.uid, {
+        planCode: planDraftCode,
+        status: planDraftStatus,
+        durationDays: planDraftCode === 'FREE' ? null : days,
+      });
+      setBanner({
+        type: 'ok',
+        text: `Updated ${planModalUser.email || planModalUser.uid} to ${planDraftCode} (${planDraftStatus}).`,
+      });
+      setPlanModalUser(null);
+      await loadOverview();
+    } catch (err) {
+      setBanner({ type: 'err', text: err?.message || 'Could not update subscription.' });
+    } finally {
+      setSavingUserPlan(false);
+    }
+  }, [planModalUser, planDraftCode, planDraftStatus, planDraftDays, loadOverview]);
+
+  const handleDeleteUser = useCallback(async (u) => {
+    try {
+      await api.adminDeleteUser(u.uid);
+      setBanner({ type: 'ok', text: `Deleted user ${u.email || u.uid} and all associated records.` });
+      await loadOverview();
+    } catch (err) {
+      setBanner({ type: 'err', text: err?.message || 'Could not delete user.' });
+    }
+  }, [loadOverview]);
 
   const openUserDetail = useCallback(async (uid) => {
     if (!uid) return;
@@ -751,29 +807,57 @@ export function AdminScreen({ theme, currentUid, settings }) {
                         theme={theme}
                       />
                       <AppButton
-                        title={isProPlan ? 'Set Free' : 'Grant Pro'}
+                        title="360° History"
+                        size="sm"
+                        variant="secondary"
+                        icon="analytics-outline"
+                        onPress={() => openUserDetail(u.uid)}
+                        theme={theme}
+                      />
+                      <AppButton
+                        title="Manage Plan"
                         size="sm"
                         variant="soft"
-                        onPress={() => toggleSubscription(u)}
+                        icon="diamond-outline"
+                        onPress={() => openPlanManager(u)}
                         theme={theme}
                       />
                       {!isSelf ? (
-                        <AppButton
-                          title={u.isActive ? 'Disable' : 'Enable'}
-                          size="sm"
-                          variant={u.isActive ? 'dangerSoft' : 'emerald'}
-                          onPress={() =>
-                            setConfirmAction({
-                              title: u.isActive ? 'Disable user account?' : 'Re-enable user account?',
-                              message: u.isActive
-                                ? `${u.email || u.uid} will immediately lose API access.`
-                                : `${u.email || u.uid} will regain full access.`,
-                              destructive: u.isActive,
-                              run: () => toggleStatus(u),
-                            })
-                          }
-                          theme={theme}
-                        />
+                        <>
+                          <AppButton
+                            title={u.isActive ? 'Disable' : 'Enable'}
+                            size="sm"
+                            variant={u.isActive ? 'dangerSoft' : 'emerald'}
+                            onPress={() =>
+                              setConfirmAction({
+                                title: u.isActive ? 'Disable user account?' : 'Re-enable user account?',
+                                message: u.isActive
+                                  ? `${u.email || u.uid} will immediately lose API access.`
+                                  : `${u.email || u.uid} will regain full access.`,
+                                destructive: u.isActive,
+                                run: () => toggleStatus(u),
+                              })
+                            }
+                            theme={theme}
+                          />
+                          {!isAdm ? (
+                            <AppButton
+                              title="Delete"
+                              size="sm"
+                              variant="dangerSoft"
+                              icon="trash-outline"
+                              onPress={() =>
+                                setConfirmAction({
+                                  title: 'Permanently delete user?',
+                                  message: `This will permanently delete ${u.email || u.uid} and ALL their transactions, orders, subscriptions, categories, and push tokens.`,
+                                  destructive: true,
+                                  run: () => handleDeleteUser(u),
+                                })
+                              }
+                              theme={theme}
+                            />
+                          ) : null}
+                        </>
                       ) : null}
                     </View>
                   </View>
@@ -2126,6 +2210,25 @@ export function AdminScreen({ theme, currentUid, settings }) {
           userDetail?.user ? (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               <AppButton
+                title="Manage Plan"
+                icon="diamond-outline"
+                variant="soft"
+                size="sm"
+                onPress={() => {
+                  const target = userDetail.user;
+                  const sub = userDetail.subscription;
+                  setUserDetailOpen(false);
+                  openPlanManager({
+                    uid: target.uid,
+                    email: target.email,
+                    displayName: target.displayName,
+                    subscriptionPlan: sub?.planCode || 'FREE',
+                    subscriptionStatus: sub?.status || 'ACTIVE',
+                  });
+                }}
+                theme={theme}
+              />
+              <AppButton
                 title="Send Coupon Push"
                 icon="gift-outline"
                 variant="emerald"
@@ -2356,6 +2459,119 @@ export function AdminScreen({ theme, currentUid, settings }) {
             </View>
           </View>
         )}
+      </BottomSheet>
+
+      {/* Admin Manage User Subscription Modal */}
+      <BottomSheet
+        isOpen={Boolean(planModalUser)}
+        onClose={() => setPlanModalUser(null)}
+        title="Manage User Subscription"
+        subtitle={planModalUser ? `${planModalUser.displayName || ''} • ${planModalUser.email || planModalUser.uid}` : ''}
+        theme={theme}
+        maxWidth={500}
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <AppButton
+              title="Cancel"
+              variant="secondary"
+              onPress={() => setPlanModalUser(null)}
+              theme={theme}
+              style={{ flex: 1 }}
+            />
+            <AppButton
+              title={savingUserPlan ? 'Saving...' : 'Save Subscription'}
+              variant="emerald"
+              loading={savingUserPlan}
+              onPress={handleSaveUserPlan}
+              theme={theme}
+              style={{ flex: 1.6 }}
+            />
+          </View>
+        }
+      >
+        <View style={{ gap: 14 }}>
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.5 }}>
+              SELECT PLAN
+            </Text>
+            <View style={styles.chipRow}>
+              {[
+                { code: 'FREE', label: 'Free', days: '0' },
+                { code: 'PRO_MONTHLY', label: '1 Month', days: '30' },
+                { code: 'PRO_QUARTERLY', label: '3 Months', days: '90' },
+                { code: 'PRO_HALF_YEARLY', label: '6 Months', days: '180' },
+                { code: 'PRO_YEARLY', label: '12 Months', days: '365' },
+              ].map((p) => {
+                const active = planDraftCode === p.code;
+                return (
+                  <Pressable
+                    key={p.code}
+                    onPress={() => {
+                      setPlanDraftCode(p.code);
+                      if (p.code !== 'FREE') setPlanDraftDays(p.days);
+                    }}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                        borderColor: active ? theme.primary : theme.border,
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#fff' : theme.text }}>
+                      {p.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.5 }}>
+              STATUS
+            </Text>
+            <View style={styles.chipRow}>
+              {['ACTIVE', 'TRIALING', 'PAST_DUE', 'CANCELED', 'EXPIRED'].map((st) => {
+                const active = planDraftStatus === st;
+                return (
+                  <Pressable
+                    key={st}
+                    onPress={() => setPlanDraftStatus(st)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? theme.emerald : theme.surfaceAlt,
+                        borderColor: active ? theme.emerald : theme.border,
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? '#fff' : theme.text }}>
+                      {st}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {planDraftCode !== 'FREE' ? (
+            <InputField
+              label="Duration (days)"
+              keyboardType="numeric"
+              value={planDraftDays}
+              onChangeText={setPlanDraftDays}
+              placeholder="e.g. 30, 90, 180, 365"
+              theme={theme}
+            />
+          ) : (
+            <Text style={{ fontSize: 12, color: theme.textMuted }}>
+              Setting plan to FREE immediately removes Pro access and clears expiry.
+            </Text>
+          )}
+        </View>
       </BottomSheet>
 
       {/* Admin Action Confirmation Modal */}

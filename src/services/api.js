@@ -275,6 +275,7 @@ export const api = {
   adminFetchGithubReleases: () => request(ENDPOINTS.ADMIN.GITHUB_RELEASES),
   adminGetRevenue: () => request(ENDPOINTS.ADMIN.REVENUE),
   adminGetUserDetail: (uid) => request(ENDPOINTS.ADMIN.USER_DETAIL(uid)),
+  adminDeleteUser: (uid) => request(ENDPOINTS.ADMIN.DELETE_USER(uid), { method: 'DELETE' }),
   adminSendCouponOffer: (payload) =>
     request(ENDPOINTS.ADMIN.SEND_OFFER, {
       method: 'POST',

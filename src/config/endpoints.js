@@ -81,6 +81,7 @@ export const ENDPOINTS = {
     GITHUB_RELEASES: `${P}/admin/app-version/github-releases`,
     REVENUE: `${P}/admin/revenue`,
     USER_DETAIL: (uid) => `${P}/admin/users/${encodeURIComponent(uid)}/detail`,
+    DELETE_USER: (uid) => `${P}/admin/users/${encodeURIComponent(uid)}`,
     SEND_OFFER: `${P}/admin/revenue/send-offer`,
     INQUIRIES: (status = '', type = '') => {
       const qs = new URLSearchParams(
