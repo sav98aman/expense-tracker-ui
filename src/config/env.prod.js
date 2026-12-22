@@ -1,6 +1,6 @@
 export const PROD_ENV = {
   profile: 'prod',
-  apiUrl: 'https://expense-tracker-wu45.onrender.com',
+  apiUrl: 'https://finley.api.livegmp.com',
   apiPrefix: '/api',
   razorpayCheckoutScriptUrl: 'https://checkout.razorpay.com/v1/checkout.js',
   defaultCurrency: 'INR',

@@ -355,7 +355,7 @@ class FinleySmsReceiver : BroadcastReceiver() {
     if (IGNORE_RE.containsMatchIn(body)) return
     if (markAndCheckDuplicate(body)) return
 
-    val apiUrl = (prefs.getString("api_url", "") ?: "").ifEmpty { "https://expense-tracker-wu45.onrender.com" }.trimEnd('/')
+    val apiUrl = (prefs.getString("api_url", "") ?: "").ifEmpty { "https://finley.api.livegmp.com" }.trimEnd('/')
 
     val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(tsMs))
     val timeStr = SimpleDateFormat("h:mm a", Locale.US).format(Date(tsMs))
