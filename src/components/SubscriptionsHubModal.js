@@ -77,6 +77,10 @@ export function SubscriptionsHubModal({
   const [billingPhone, setBillingPhone] = useState(data?.user?.phoneNumber || data?.settings?.Phone || '');
   const [editingBilling, setEditingBilling] = useState(false);
   const [legalModal, setLegalModal] = useState({ visible: false, tab: 'terms', focus: null });
+  const [openCouponPlan, setOpenCouponPlan] = useState('');
+  const [couponDrafts, setCouponDrafts] = useState({});
+  const [appliedCoupons, setAppliedCoupons] = useState({});
+  const [couponFeedback, setCouponFeedback] = useState({});
 
   function openLegal(tab = 'terms', focus = null) {
     setLegalModal({ visible: true, tab, focus });
@@ -126,6 +130,78 @@ export function SubscriptionsHubModal({
     } catch {
       // keep cached bootstrap values
     }
+  }
+
+  function formatExactMoney(val, isUsd = false) {
+    const n = Number(val || 0);
+    if (!Number.isFinite(n)) return isUsd ? '$0.00' : '₹0.00';
+    const hasFraction = Math.abs(n - Math.round(n)) > 0.001;
+    const formatted = n.toLocaleString('en-IN', {
+      minimumFractionDigits: hasFraction ? 2 : 0,
+      maximumFractionDigits: 2,
+    });
+    return `${isUsd ? '$' : '₹'}${formatted}`;
+  }
+
+  function formatPerDayMoney(val, days, isUsd = false) {
+    const d = Math.max(1, Number(days || 30));
+    const perDay = Number(val || 0) / d;
+    const sym = isUsd ? '$' : '₹';
+    return `${sym}${perDay.toFixed(2)}/day`;
+  }
+
+  function resolvePlanDurationDays(p) {
+    const raw = Number(p?.durationDays || 0);
+    if (raw > 0) return raw;
+    const cycle = String(p?.billingCycle || '').toUpperCase();
+    if (cycle === 'YEARLY' || cycle === 'ANNUAL') return 365;
+    if (cycle === 'HALF_YEARLY') return 180;
+    if (cycle === 'QUARTERLY') return 90;
+    return 30;
+  }
+
+  function handleApplyCoupon(planObj) {
+    const code = String(couponDrafts[planObj.code] || '').trim().toUpperCase();
+    if (!code) {
+      setCouponFeedback((prev) => ({
+        ...prev,
+        [planObj.code]: { type: 'err', text: 'Enter a coupon code to validate.' },
+      }));
+      return;
+    }
+    const serverLabel = String(planObj.offerLabel || '').trim().toUpperCase();
+    const serverDiscount = Number(planObj.discountPercent || 0);
+    const offerValid = Boolean(planObj.offerValid && serverDiscount > 0);
+    if (offerValid && (!serverLabel || code === serverLabel || serverLabel.includes(code))) {
+      setAppliedCoupons((prev) => ({ ...prev, [planObj.code]: code }));
+      setCouponFeedback((prev) => ({
+        ...prev,
+        [planObj.code]: {
+          type: 'ok',
+          text: `✓ ${serverDiscount}% discount (${code}) applied successfully.`,
+        },
+      }));
+    } else {
+      setCouponFeedback((prev) => ({
+        ...prev,
+        [planObj.code]: {
+          type: 'err',
+          text: offerValid
+            ? `Coupon "${code}" is not eligible for ${planObj.name}. Active offer: ${planObj.offerLabel || `${serverDiscount}% OFF`}.`
+            : `Coupon "${code}" is invalid or not active for ${planObj.name}.`,
+        },
+      }));
+    }
+  }
+
+  function handleRemoveCoupon(planCode) {
+    setAppliedCoupons((prev) => {
+      const next = { ...prev };
+      delete next[planCode];
+      return next;
+    });
+    setCouponFeedback((prev) => ({ ...prev, [planCode]: null }));
+    setCouponDrafts((prev) => ({ ...prev, [planCode]: '' }));
   }
 
   async function handleStartTrial() {
@@ -997,16 +1073,18 @@ export function SubscriptionsHubModal({
                   </Card>
                 ) : null}
 
-                {/* Monthly vs Multi-Month Savings Comparison Banner (computed from live backend plans) */}
+                {/* Per-Day Value Banner (computed dynamically from live backend plans — no per-month pricing) */}
                 {(() => {
                   const monthlyP = plans.find((x) => x.code === 'PRO_MONTHLY');
                   const yearlyP = plans.find((x) => x.code === 'PRO_YEARLY');
                   if (!monthlyP || !yearlyP) return null;
-                  const mRate = Number(isCurrencyUsd ? monthlyP.priceUsd : monthlyP.priceInr);
+                  const mDays = resolvePlanDurationDays(monthlyP);
+                  const yDays = resolvePlanDurationDays(yearlyP);
+                  const mTotal = Number(isCurrencyUsd ? monthlyP.priceUsd : monthlyP.priceInr);
                   const yTotal = Number(isCurrencyUsd ? yearlyP.priceUsd : yearlyP.priceInr);
-                  const yMonths = Number(yearlyP.monthsCount || 12);
-                  const yRate = yMonths > 0 ? Math.round(yTotal / yMonths) : yTotal;
-                  const savePct = mRate > 0 ? Math.max(0, Math.round(((mRate - yRate) / mRate) * 100)) : 0;
+                  const mPerDay = mDays > 0 ? mTotal / mDays : 0;
+                  const yPerDay = yDays > 0 ? yTotal / yDays : 0;
+                  const savePct = mPerDay > 0 ? Math.max(0, Math.round(((mPerDay - yPerDay) / mPerDay) * 100)) : 0;
                   const sym = isCurrencyUsd ? '$' : '₹';
                   return (
                     <View
@@ -1015,124 +1093,155 @@ export function SubscriptionsHubModal({
                         borderWidth: 1,
                         borderColor: theme.primary,
                         backgroundColor: theme.primarySoft,
-                        padding: 12,
+                        padding: 13,
                         marginBottom: 14,
-                        gap: 4,
+                        gap: 5,
                       }}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                           <Ionicons name="sparkles" size={14} color={theme.primary} />
-                          <Text style={{ fontSize: 12, fontWeight: '900', color: theme.primary }}>
-                            YEARLY VS MONTHLY VALUE COMPARISON
+                          <Text style={{ fontSize: 12, fontWeight: '900', color: theme.primary, letterSpacing: 0.4 }}>
+                            BEST DAILY VALUE
                           </Text>
                         </View>
                         {savePct > 0 ? (
-                          <Badge label={`YEARLY ${savePct}% CHEAPER/MO`} tone="success" theme={theme} />
+                          <Badge label={`SAVE ${savePct}% / DAY`} tone="success" theme={theme} />
                         ) : null}
                       </View>
-                      <Text style={{ fontSize: 12, color: theme.text, lineHeight: 17 }}>
-                        12 Months works out to <Text style={{ fontWeight: '900' }}>{sym}{yRate}/mo</Text> vs{' '}
-                        <Text style={{ fontWeight: '800' }}>{sym}{mRate}/mo</Text> on 1-Month billing
-                        {savePct > 0 ? ` — saving ${sym}${Math.round(mRate * 12 - yTotal).toLocaleString('en-IN')}/yr.` : '.'}
+                      <Text style={{ fontSize: 12.5, color: theme.text, lineHeight: 18 }}>
+                        Finley Annual costs just{' '}
+                        <Text style={{ fontWeight: '900', color: theme.primary }}>
+                          {sym}{yPerDay.toFixed(2)}/day
+                        </Text>{' '}
+                        vs <Text style={{ fontWeight: '700' }}>{sym}{mPerDay.toFixed(2)}/day</Text> on the 30-day plan — exact total shown before checkout.
                       </Text>
                     </View>
                   );
                 })()}
 
+                {/* Paid Plan Cards (Per-day primary highlight, NO per-month pricing) */}
                 <View style={isWide ? styles.plansGridWide : { gap: 12 }}>
                   {plans
                     .filter((p) => p.code !== 'FAMILY_YEARLY' && p.active !== false)
                     .map((p) => {
                       const isCurrent = current.planCode === p.code && current.isPro === (p.code !== 'FREE');
-                      const days = Number(p.durationDays || 0);
-                      const monthsCount =
-                        Number(p.monthsCount) > 0
-                          ? Number(p.monthsCount)
-                          : p.billingCycle === 'YEARLY' || days >= 360
-                            ? 12
-                            : p.billingCycle === 'HALF_YEARLY' || (days >= 175 && days <= 190)
-                              ? 6
-                              : p.billingCycle === 'QUARTERLY' || (days >= 85 && days <= 95)
-                                ? 3
-                                : days > 0
-                                  ? Math.max(1, Math.round(days / 30))
-                                  : 0;
-                      const finalPrice = Number(isCurrencyUsd ? p.priceUsd : p.priceInr);
+                      const isFree = p.code === 'FREE';
+                      const isRecommended = Boolean(p.recommended || p.code === 'PRO_YEARLY');
+                      const days = resolvePlanDurationDays(p);
                       const basePrice = Number(isCurrencyUsd ? (p.basePriceUsd ?? p.priceUsd) : (p.basePriceInr ?? p.priceInr));
-                      const sym = isCurrencyUsd ? '$' : '₹';
-                      const cycleSuffix =
-                        monthsCount === 1
-                          ? 'mo'
-                          : monthsCount > 1
-                            ? `${monthsCount} mos`
-                            : '';
-                      const priceText =
-                        p.code === 'FREE' || finalPrice <= 0
-                          ? 'Free'
-                          : `${sym}${finalPrice.toLocaleString('en-IN')} / ${cycleSuffix}`;
-                      const effMo =
-                        monthsCount > 0 && finalPrice > 0
-                          ? Math.round(finalPrice / monthsCount)
-                          : 0;
-                      const savePct = Number(p.savingsVsMonthlyPct || 0);
-                      const saveAmt = Number(p.savingsVsMonthlyInr || 0);
-                      const hasPromo = Boolean(p.offerValid && Number(p.discountPercent || 0) > 0);
+                      const finalPrice = Number(isCurrencyUsd ? p.priceUsd : p.priceInr);
+                      const hasOffer = Boolean(!isFree && p.offerValid && Number(p.discountPercent || 0) > 0 && basePrice > finalPrice);
+                      const discountAmt = hasOffer ? Math.max(0, basePrice - finalPrice) : 0;
+                      const isCouponRemoved = appliedCoupons[p.code] === '__REMOVED__';
+                      const displayFinal = hasOffer && !isCouponRemoved ? finalPrice : basePrice;
+                      const dailyRateText = !isFree && displayFinal > 0 ? formatPerDayMoney(displayFinal, days, isCurrencyUsd) : '';
+                      const couponOpen = openCouponPlan === p.code;
+                      const fb = couponFeedback[p.code];
+
                       return (
                         <Card
                           key={p.code}
                           theme={theme}
                           style={[
-                            isWide ? { flex: 1, minWidth: 250 } : undefined,
+                            isWide ? { flex: 1, minWidth: 260 } : undefined,
                             {
-                              borderColor: p.recommended ? theme.primary : isCurrent ? theme.emerald : theme.border,
+                              borderWidth: isRecommended ? 2 : 1,
+                              borderColor: isRecommended
+                                ? theme.primary
+                                : isCurrent
+                                  ? theme.emerald
+                                  : theme.border,
+                              backgroundColor: isRecommended ? '#F7FCF9' : theme.surface,
                               justifyContent: 'space-between',
                             },
                           ]}
                         >
                           <View>
+                            {/* 1. Plan Name + 2. Badges */}
                             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                              <View style={{ flex: 1 }}>
-                                <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text }}>{p.name}</Text>
-                                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                                  {p.recommended ? (
-                                    <Badge label="BEST VALUE" tone="primary" theme={theme} />
-                                  ) : null}
-                                  {hasPromo ? (
-                                    <Badge
-                                      label={p.offerLabel ? `${p.offerLabel} (-${p.discountPercent}%)` : `${p.discountPercent}% OFF`}
-                                      tone="success"
-                                      theme={theme}
-                                    />
-                                  ) : savePct > 0 ? (
-                                    <Badge label={`SAVE ${savePct}%`} tone="success" theme={theme} />
-                                  ) : null}
-                                </View>
-                              </View>
-                              <View style={{ alignItems: 'flex-end' }}>
-                                {hasPromo && basePrice > finalPrice ? (
-                                  <Text style={{ fontSize: 11.5, color: theme.textSubtle, textDecorationLine: 'line-through' }}>
-                                    {sym}{basePrice.toLocaleString('en-IN')}
-                                  </Text>
-                                ) : null}
-                                <Text style={{ fontSize: 16, fontWeight: '900', color: theme.primary, fontVariant: ['tabular-nums'] }}>
-                                  {priceText}
-                                </Text>
-                                {effMo > 0 && monthsCount > 1 ? (
-                                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.emerald, marginTop: 2 }}>
-                                    ~{sym}{effMo}/mo{saveAmt > 0 && !isCurrencyUsd ? ` • Save ₹${saveAmt}` : ''}
-                                  </Text>
-                                ) : null}
-                              </View>
+                              <Text style={{ fontSize: 15, fontWeight: '900', color: theme.text, flex: 1, letterSpacing: 0.2 }}>
+                                {p.name.toUpperCase()}
+                              </Text>
+                              {isRecommended ? (
+                                <Badge label="RECOMMENDED" tone="primary" theme={theme} />
+                              ) : null}
                             </View>
 
-                            <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 6 }}>{p.tagline}</Text>
-                            {p.description && p.description !== p.tagline ? (
-                              <Text style={{ fontSize: 11.5, color: theme.textSubtle, marginTop: 4, lineHeight: 16 }}>
-                                {p.description}
-                              </Text>
-                            ) : null}
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                              {hasOffer && !isCouponRemoved ? (
+                                <Badge
+                                  label={`SAVE ${p.discountPercent}%`}
+                                  tone="success"
+                                  theme={theme}
+                                />
+                              ) : null}
+                              {hasOffer && !isCouponRemoved && p.offerLabel ? (
+                                <Badge label={p.offerLabel} tone="info" theme={theme} />
+                              ) : null}
+                              {isCurrent ? (
+                                <Badge label="ACTIVE" tone="success" theme={theme} />
+                              ) : null}
+                            </View>
 
+                            {/* 3. Original Price Strikethrough */}
+                            {isFree ? (
+                              <Text style={{ fontSize: 28, fontWeight: '900', color: theme.text, marginTop: 12 }}>
+                                Free
+                              </Text>
+                            ) : (
+                              <View style={{ marginTop: 12 }}>
+                                {hasOffer && !isCouponRemoved ? (
+                                  <Text style={{ fontSize: 12, color: theme.textSubtle, textDecorationLine: 'line-through', fontVariant: ['tabular-nums'] }}>
+                                    Original price: {formatExactMoney(basePrice, isCurrencyUsd)}
+                                  </Text>
+                                ) : null}
+
+                                {/* 4. Discounted Total Price */}
+                                <Text
+                                  style={{
+                                    fontSize: 28,
+                                    fontWeight: '900',
+                                    color: theme.text,
+                                    fontVariant: ['tabular-nums'],
+                                    marginTop: hasOffer && !isCouponRemoved ? 2 : 0,
+                                  }}
+                                >
+                                  {formatExactMoney(displayFinal, isCurrencyUsd)}
+                                </Text>
+
+                                {/* 5. Prominent Daily Price Highlight */}
+                                <View
+                                  style={{
+                                    alignSelf: 'flex-start',
+                                    marginTop: 6,
+                                    paddingHorizontal: 10,
+                                    paddingVertical: 5,
+                                    borderRadius: 99,
+                                    backgroundColor: theme.emeraldSoft,
+                                    borderWidth: 1,
+                                    borderColor: `${theme.emerald}28`,
+                                  }}
+                                >
+                                  <Text style={{ fontSize: 14, fontWeight: '900', color: theme.emerald, fontVariant: ['tabular-nums'] }}>
+                                    {dailyRateText}
+                                  </Text>
+                                </View>
+
+                                {/* 6. Billing Disclosure */}
+                                <Text style={{ fontSize: 11.5, color: theme.textMuted, marginTop: 8, fontWeight: '600' }}>
+                                  Billed as {formatExactMoney(displayFinal, isCurrencyUsd)} for {days} days.
+                                </Text>
+                              </View>
+                            )}
+
+                            <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 8, lineHeight: 17 }}>
+                              {isRecommended
+                                ? 'Get the best value with a full year of Finley Plus.'
+                                : p.tagline}
+                            </Text>
+
+                            {/* Features List */}
                             <View style={{ marginTop: 12, gap: 6 }}>
                               {(p.features || []).map((f) => (
                                 <View key={f} style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
@@ -1141,26 +1250,231 @@ export function SubscriptionsHubModal({
                                 </View>
                               ))}
                             </View>
+
+                            {/* 7. Expandable Coupon Section */}
+                            {!isFree ? (
+                              <View style={{ marginTop: 12 }}>
+                                <Pressable
+                                  onPress={() => setOpenCouponPlan(couponOpen ? '' : p.code)}
+                                  style={[{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 4 }, webCursor]}
+                                >
+                                  <Ionicons name="pricetag-outline" size={14} color={theme.primary} />
+                                  <Text style={{ fontSize: 12, fontWeight: '800', color: theme.primary }}>
+                                    {couponOpen ? 'Hide coupon' : 'Apply coupon'}
+                                  </Text>
+                                </Pressable>
+
+                                {couponOpen ? (
+                                  <View
+                                    style={{
+                                      marginTop: 6,
+                                      padding: 10,
+                                      borderRadius: RADII.md,
+                                      backgroundColor: theme.surfaceAlt,
+                                      borderWidth: 1,
+                                      borderColor: theme.border,
+                                      gap: 8,
+                                    }}
+                                  >
+                                    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                                      <TextInput
+                                        value={couponDrafts[p.code] ?? ''}
+                                        onChangeText={(txt) =>
+                                          setCouponDrafts((prev) => ({ ...prev, [p.code]: txt }))
+                                        }
+                                        placeholder={hasOffer && p.offerLabel ? `e.g. ${p.offerLabel}` : 'Enter coupon code'}
+                                        placeholderTextColor={theme.textSubtle}
+                                        autoCapitalize="characters"
+                                        style={{
+                                          flex: 1,
+                                          minWidth: 0,
+                                          paddingHorizontal: 10,
+                                          paddingVertical: 8,
+                                          borderRadius: 10,
+                                          borderWidth: 1,
+                                          borderColor: theme.border,
+                                          backgroundColor: theme.surface,
+                                          color: theme.text,
+                                          fontSize: 12.5,
+                                          fontWeight: '700',
+                                        }}
+                                      />
+                                      <AppButton
+                                        title="Apply"
+                                        size="sm"
+                                        variant="primary"
+                                        onPress={() => handleApplyCoupon(p)}
+                                        theme={theme}
+                                      />
+                                    </View>
+
+                                    {fb?.text ? (
+                                      <Text
+                                        style={{
+                                          fontSize: 11.5,
+                                          fontWeight: '700',
+                                          color: fb.type === 'ok' ? theme.emerald : theme.rose,
+                                        }}
+                                      >
+                                        {fb.text}
+                                      </Text>
+                                    ) : null}
+
+                                    {hasOffer && !isCouponRemoved ? (
+                                      <View style={{ gap: 2 }}>
+                                        <Text style={{ fontSize: 11, color: theme.textMuted }}>
+                                          Original price: {formatExactMoney(basePrice, isCurrencyUsd)}
+                                        </Text>
+                                        <Text style={{ fontSize: 11, color: theme.emerald, fontWeight: '700' }}>
+                                          Discount: -{formatExactMoney(discountAmt, isCurrencyUsd)} ({p.discountPercent}%)
+                                        </Text>
+                                        <Text style={{ fontSize: 11.5, color: theme.text, fontWeight: '900' }}>
+                                          Final price: {formatExactMoney(finalPrice, isCurrencyUsd)} • Only {dailyRateText}
+                                        </Text>
+                                        {appliedCoupons[p.code] && appliedCoupons[p.code] !== '__REMOVED__' ? (
+                                          <Pressable
+                                            onPress={() => handleRemoveCoupon(p.code)}
+                                            style={[{ alignSelf: 'flex-start', marginTop: 4 }, webCursor]}
+                                          >
+                                            <Text style={{ fontSize: 11, fontWeight: '800', color: theme.rose, textDecorationLine: 'underline' }}>
+                                              Remove coupon
+                                            </Text>
+                                          </Pressable>
+                                        ) : null}
+                                      </View>
+                                    ) : null}
+                                  </View>
+                                ) : null}
+                              </View>
+                            ) : null}
                           </View>
 
-                          {p.code !== 'FREE' ? (
+                          {/* 8. Subscription CTA */}
+                          {!isFree ? (
                             <AppButton
                               title={
                                 isCurrent && !current.cancelAtPeriodEnd
                                   ? 'Current Active Plan'
-                                  : `Subscribe — ${sym}${finalPrice.toLocaleString('en-IN')}`
+                                  : `Get Finley Plus — ${formatExactMoney(finalPrice, isCurrencyUsd)}`
                               }
                               variant={isCurrent && !current.cancelAtPeriodEnd ? 'secondary' : 'primary'}
                               disabled={busy || (isCurrent && !current.cancelAtPeriodEnd)}
                               onPress={() => handleStartCheckout(p)}
                               theme={theme}
-                              style={{ marginTop: 16 }}
+                              style={{ marginTop: 14 }}
                             />
                           ) : null}
                         </Card>
                       );
                     })}
                 </View>
+
+                {/* Finley Family Plan — Coming Soon (separate card, no coupon or active purchase flow) */}
+                {(() => {
+                  const fam = plans.find((x) => x.code === 'FAMILY_YEARLY');
+                  const famPrice = Number(isCurrencyUsd ? (fam?.basePriceUsd ?? fam?.priceUsd ?? 29) : (fam?.basePriceInr ?? fam?.priceInr ?? 1999));
+                  return (
+                    <Card
+                      theme={theme}
+                      style={{
+                        marginTop: 14,
+                        borderColor: theme.border,
+                        backgroundColor: theme.surfaceAlt,
+                        opacity: 0.92,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                        <View style={{ flex: 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                            <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text }}>
+                              {fam?.name || 'Finley Family'}
+                            </Text>
+                            <Badge label="COMING SOON" tone="warning" theme={theme} />
+                          </View>
+                          <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 5, lineHeight: 17 }}>
+                            Shared household expense tracking, combined family budgets, and multi-member insights for up to 5 members.
+                          </Text>
+                        </View>
+                        <Text style={{ fontSize: 15, fontWeight: '800', color: theme.textMuted, fontVariant: ['tabular-nums'] }}>
+                          {formatExactMoney(famPrice, isCurrencyUsd)}/yr
+                        </Text>
+                      </View>
+                      <AppButton
+                        title="Coming Soon"
+                        variant="secondary"
+                        disabled
+                        theme={theme}
+                        style={{ marginTop: 12 }}
+                      />
+                    </Card>
+                  );
+                })()}
+
+                {/* Responsive Feature Comparison Table */}
+                <Card theme={theme} style={{ marginTop: 14 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '900', color: theme.text, marginBottom: 10 }}>
+                    Plan Feature Comparison
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={{ minWidth: 460 }}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          paddingBottom: 8,
+                          borderBottomWidth: 1,
+                          borderBottomColor: theme.border,
+                        }}
+                      >
+                        <Text style={{ width: 220, fontSize: 10.5, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.6 }}>
+                          FEATURE
+                        </Text>
+                        {['FREE', 'PLUS', 'FAMILY'].map((col) => (
+                          <Text
+                            key={col}
+                            style={{ width: 80, textAlign: 'center', fontSize: 10.5, fontWeight: '900', color: col === 'PLUS' ? theme.primary : theme.textMuted, letterSpacing: 0.6 }}
+                          >
+                            {col}
+                          </Text>
+                        ))}
+                      </View>
+                      {[
+                        { label: 'Manual Expense & Budget Tracking', free: true, plus: true, family: true },
+                        { label: 'Auto Bank SMS Capture & Dedup', free: false, plus: true, family: true },
+                        { label: 'Unlimited Categories & Sub-Categories', free: false, plus: true, family: true },
+                        { label: 'Unlimited Recurring Bills & SIPs', free: false, plus: true, family: true },
+                        { label: 'Deep Analytics, PDF & Excel Export', free: false, plus: true, family: true },
+                        { label: 'Shared Household (up to 5 members)', free: false, plus: false, family: 'Soon' },
+                      ].map((row, idx) => (
+                        <View
+                          key={row.label}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            paddingVertical: 8,
+                            borderTopWidth: idx === 0 ? 0 : 1,
+                            borderTopColor: theme.border,
+                          }}
+                        >
+                          <Text style={{ width: 220, fontSize: 12, fontWeight: '600', color: theme.text }}>
+                            {row.label}
+                          </Text>
+                          {[row.free, row.plus, row.family].map((cell, cIdx) => (
+                            <View key={cIdx} style={{ width: 80, alignItems: 'center' }}>
+                              {cell === true ? (
+                                <Ionicons name="checkmark-circle" size={16} color={theme.emerald} />
+                              ) : cell === false ? (
+                                <Ionicons name="remove-outline" size={16} color={theme.textSubtle} />
+                              ) : (
+                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: theme.amber }}>{cell}</Text>
+                              )}
+                            </View>
+                          ))}
+                        </View>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </Card>
 
                 <View
                   style={{
