@@ -301,6 +301,29 @@ export function SubscriptionsHubModal({
     }
 
     if (Platform.OS === 'web') {
+      // If backend provides a hosted checkout URL on a different origin (e.g. approved livegmp.com/pay/* proxy),
+      // open that hosted page so Razorpay validates against the approved domain instead of finley.livegmp.com.
+      if (checkout.checkoutUrl && typeof window !== 'undefined') {
+        try {
+          const targetOrigin = new URL(checkout.checkoutUrl).origin;
+          if (targetOrigin && targetOrigin !== window.location.origin) {
+            const sep = checkout.checkoutUrl.includes('?') ? '&' : '?';
+            const hostedUrl =
+              `${checkout.checkoutUrl}${sep}name=${encodeURIComponent(prefill.name)}` +
+              `&email=${encodeURIComponent(prefill.email)}` +
+              `&contact=${encodeURIComponent(prefill.contact)}` +
+              `&autoOpen=1`;
+            window.open(hostedUrl, '_blank', 'noopener,noreferrer');
+            setBanner({
+              type: 'ok',
+              text: 'Secure checkout opened in a new tab on the approved domain. After paying, tap "Verify Payment Status".',
+            });
+            return;
+          }
+        } catch {
+          // fall through to inline Razorpay popup
+        }
+      }
       if (checkout.provider === 'RAZORPAY' && checkout.keyId && checkout.providerOrderId) {
         setBusy(true);
         try {
