@@ -235,6 +235,7 @@ export function AdminScreen({ theme, currentUid, settings }) {
   }, [plans, selectedPlanCode]);
 
   useEffect(() => {
+    if (selectedGhTag) return;
     const pol = policies.find((x) => x.platform === verPlatform);
     const androidPol = policies.find((x) => x.platform === 'android');
     const iosPol = policies.find((x) => x.platform === 'ios');
@@ -367,7 +368,7 @@ export function AdminScreen({ theme, currentUid, settings }) {
     if (rel.iosUrl) setVerIosUrl(rel.iosUrl);
     if (rel.notes) setVerMsg(rel.notes);
     setActionMsg(
-      `Loaded GitHub slot "${rel.tag}"${rel.version ? ` (v${rel.version})` : ''} — choose Target Audience and click Publish.`
+      `Loaded "${rel.tag}"${rel.version ? ` (v${rel.version})` : ''} — Android & iOS links filled. Pick Target Platform and click Publish.`
     );
   }
 
@@ -1000,13 +1001,25 @@ export function AdminScreen({ theme, currentUid, settings }) {
                         webCursor,
                       ]}
                     >
-                      <View style={{ flex: 1, minWidth: 0 }}>
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                         <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.text }} numberOfLines={1}>
                           {rel.tag} {rel.version ? `• v${rel.version}` : ''}
                         </Text>
-                        <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 2 }} numberOfLines={1}>
-                          {(rel.assets || []).length > 0 ? rel.assets.join(', ') : 'No binary assets attached'}
-                        </Text>
+                        {rel.androidUrl ? (
+                          <Text style={{ fontSize: 10.5, color: theme.textMuted }} numberOfLines={1}>
+                            Android: {rel.androidUrl}
+                          </Text>
+                        ) : null}
+                        {rel.iosUrl ? (
+                          <Text style={{ fontSize: 10.5, color: theme.textMuted }} numberOfLines={1}>
+                            iOS: {rel.iosUrl}
+                          </Text>
+                        ) : null}
+                        {!rel.androidUrl && !rel.iosUrl ? (
+                          <Text style={{ fontSize: 10.5, color: theme.textMuted }} numberOfLines={1}>
+                            {(rel.assets || []).length > 0 ? rel.assets.join(', ') : 'No binary assets attached'}
+                          </Text>
+                        ) : null}
                       </View>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 }}>
                         {rel.androidUrl ? <Badge label="APK" tone="success" theme={theme} /> : null}
