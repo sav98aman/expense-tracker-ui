@@ -157,6 +157,9 @@ export function AdminScreen({ theme, currentUid, settings }) {
   const [verAndroidUrl, setVerAndroidUrl] = useState('');
   const [verIosUrl, setVerIosUrl] = useState('');
   const [verNotifyUsers, setVerNotifyUsers] = useState(false);
+  const [ghReleases, setGhReleases] = useState([]);
+  const [ghLoading, setGhLoading] = useState(false);
+  const [selectedGhTag, setSelectedGhTag] = useState('');
   const rolloutLinkError = getRolloutLinkError(
     verPlatform,
     verMode,
@@ -333,6 +336,36 @@ export function AdminScreen({ theme, currentUid, settings }) {
       setSavingMeta(false);
     }
   }
+
+  async function loadGithubReleases() {
+    setGhLoading(true);
+    try {
+      const res = await api.adminFetchGithubReleases();
+      setGhReleases(Array.isArray(res?.releases) ? res.releases : []);
+    } catch (err) {
+      setError(err?.message || 'Could not fetch GitHub releases');
+    } finally {
+      setGhLoading(false);
+    }
+  }
+
+  function applyGithubRelease(rel) {
+    if (!rel) return;
+    setSelectedGhTag(rel.tag || '');
+    if (rel.version) setVerLatest(rel.version);
+    if (rel.androidUrl) setVerAndroidUrl(rel.androidUrl);
+    if (rel.iosUrl) setVerIosUrl(rel.iosUrl);
+    if (rel.notes) setVerMsg(rel.notes);
+    setActionMsg(
+      `Loaded GitHub slot "${rel.tag}"${rel.version ? ` (v${rel.version})` : ''} — choose Target Audience and click Publish.`
+    );
+  }
+
+  useEffect(() => {
+    if (adminTab === 'rollout' && ghReleases.length === 0 && !ghLoading) {
+      loadGithubReleases();
+    }
+  }, [adminTab]);
 
   async function saveRolloutPolicy() {
     if (rolloutLinkError) {
@@ -837,9 +870,94 @@ export function AdminScreen({ theme, currentUid, settings }) {
         <Card theme={theme}>
           <SectionHeader
             title="Global App Version & Staged Rollout"
-            subtitle="Control soft/force updates and percentage rollout (e.g. 10%) without hardcoding"
+            subtitle="Pick a GitHub slot (newest / past / stable) to auto-fill links, then target ALL, ANDROID, IOS, or WEB."
             theme={theme}
           />
+
+          {/* Auto-fetch GitHub Release Slots (newest / past / stable) */}
+          <View
+            style={{
+              padding: 12,
+              borderRadius: RADII.md,
+              backgroundColor: theme.surfaceAlt,
+              borderWidth: 1,
+              borderColor: theme.border,
+              gap: 10,
+              marginBottom: 14,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.text }}>
+                  GitHub Release Slots (Auto-Fetch)
+                </Text>
+                <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 2 }}>
+                  Fixed URLs stay the same across uploads — tap a slot to auto-fill version &amp; links.
+                </Text>
+              </View>
+              <AppButton
+                title={ghLoading ? 'Fetching...' : 'Refresh'}
+                icon="refresh-outline"
+                size="sm"
+                variant="secondary"
+                loading={ghLoading}
+                onPress={loadGithubReleases}
+                theme={theme}
+              />
+            </View>
+
+            {ghReleases.length > 0 ? (
+              <View style={{ gap: 8 }}>
+                {ghReleases.slice(0, 6).map((rel) => {
+                  const selected = selectedGhTag === rel.tag;
+                  const slotUpper = String(rel.slot || rel.tag || '').toUpperCase();
+                  return (
+                    <Pressable
+                      key={rel.tag}
+                      onPress={() => applyGithubRelease(rel)}
+                      style={[
+                        {
+                          padding: 10,
+                          borderRadius: RADII.md,
+                          backgroundColor: selected ? theme.primarySoft : theme.surface,
+                          borderWidth: 1,
+                          borderColor: selected ? theme.primary : theme.border,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                        },
+                        webCursor,
+                      ]}
+                    >
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.text }} numberOfLines={1}>
+                          {rel.tag} {rel.version ? `• v${rel.version}` : ''}
+                        </Text>
+                        <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 2 }} numberOfLines={1}>
+                          {(rel.assets || []).length > 0 ? rel.assets.join(', ') : 'No binary assets attached'}
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                        {rel.androidUrl ? <Badge label="APK" tone="success" theme={theme} /> : null}
+                        {rel.iosUrl ? <Badge label="iOS" tone="info" theme={theme} /> : null}
+                        <Badge
+                          label={slotUpper === 'ARCHIVE' ? 'TAG' : slotUpper}
+                          tone={rel.slot === 'newest' ? 'success' : rel.slot === 'past' ? 'warning' : 'primary'}
+                          theme={theme}
+                        />
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : (
+              <Text style={{ fontSize: 11, color: theme.textMuted }}>
+                {ghLoading ? 'Loading releases from GitHub...' : 'No GitHub releases loaded yet. Tap Refresh.'}
+              </Text>
+            )}
+          </View>
+
           <Text style={[styles.label, { color: theme.textMuted }]}>Target Platform</Text>
           <View style={styles.chipRow}>
             {[

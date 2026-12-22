@@ -272,6 +272,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   adminListAppVersions: () => request(ENDPOINTS.ADMIN.APP_VERSION),
+  adminFetchGithubReleases: () => request(ENDPOINTS.ADMIN.GITHUB_RELEASES),
   adminUpsertAppVersion: (payload) =>
     request(ENDPOINTS.ADMIN.APP_VERSION, {
       method: 'PUT',
