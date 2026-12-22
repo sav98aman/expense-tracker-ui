@@ -273,6 +273,12 @@ export const api = {
     }),
   adminListAppVersions: () => request(ENDPOINTS.ADMIN.APP_VERSION),
   adminFetchGithubReleases: () => request(ENDPOINTS.ADMIN.GITHUB_RELEASES),
+  adminGetRevenue: () => request(ENDPOINTS.ADMIN.REVENUE),
+  adminSendCouponOffer: (payload) =>
+    request(ENDPOINTS.ADMIN.SEND_OFFER, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   adminUpsertAppVersion: (payload) =>
     request(ENDPOINTS.ADMIN.APP_VERSION, {
       method: 'PUT',

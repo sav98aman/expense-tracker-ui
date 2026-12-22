@@ -79,6 +79,8 @@ export const ENDPOINTS = {
     PLAN_BY_CODE: (code) => `${P}/admin/plans/${encodeURIComponent(code)}`,
     APP_VERSION: `${P}/admin/app-version`,
     GITHUB_RELEASES: `${P}/admin/app-version/github-releases`,
+    REVENUE: `${P}/admin/revenue`,
+    SEND_OFFER: `${P}/admin/revenue/send-offer`,
     INQUIRIES: (status = '', type = '') => {
       const qs = new URLSearchParams(
         Object.entries({ status, type }).filter(([, v]) => Boolean(v))

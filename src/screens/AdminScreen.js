@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -175,6 +176,15 @@ export function AdminScreen({ theme, currentUid, settings }) {
   const [inboxTypeFilter, setInboxTypeFilter] = useState('ALL'); // 'ALL' | 'SUPPORT' | 'CAREER'
   const [inboxFilter, setInboxFilter] = useState('ALL');
   const [noteDrafts, setNoteDrafts] = useState({});
+
+  // Revenue & Leads analytics state
+  const [revenueData, setRevenueData] = useState(null);
+  const [revenueLoading, setRevenueLoading] = useState(false);
+  const [revenueFilter, setRevenueFilter] = useState('leads'); // 'leads' | 'paid' | 'abandoned' | 'all'
+  const [couponTarget, setCouponTarget] = useState(null);
+  const [couponCode, setCouponCode] = useState('COMEBACK20');
+  const [couponMsg, setCouponMsg] = useState('');
+  const [sendingOffer, setSendingOffer] = useState(false);
 
   const { isDesktop, isWide, padX, gridGap } = useResponsive();
 
@@ -367,6 +377,65 @@ export function AdminScreen({ theme, currentUid, settings }) {
     }
   }, [adminTab]);
 
+  async function loadRevenueDashboard() {
+    setRevenueLoading(true);
+    try {
+      const res = await api.adminGetRevenue();
+      setRevenueData(res || null);
+    } catch (err) {
+      setError(err?.message || 'Could not load revenue dashboard');
+    } finally {
+      setRevenueLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (adminTab === 'revenue' && !revenueData && !revenueLoading) {
+      loadRevenueDashboard();
+    }
+  }, [adminTab]);
+
+  async function handleSendCouponOffer() {
+    if (!couponTarget || !couponCode.trim()) return;
+    setSendingOffer(true);
+    setError('');
+    setActionMsg('');
+    try {
+      const code = couponCode.trim().toUpperCase();
+      const message =
+        couponMsg.trim() ||
+        `Finish your Finley Pro upgrade with coupon ${code} for a limited-time discount.`;
+      const res = await api.adminSendCouponOffer({
+        uid: couponTarget.uid,
+        couponCode: code,
+        title: `Special Finley Offer: ${code}`,
+        message,
+      });
+      setActionMsg(
+        res?.pushSent
+          ? `Sent push offer (${code}) to ${couponTarget.email || couponTarget.displayName}!`
+          : `Offer (${code}) logged for ${couponTarget.email || couponTarget.displayName}. No active push token — use Email Coupon too.`
+      );
+      setCouponTarget(null);
+      setCouponMsg('');
+    } catch (err) {
+      setError(err?.message || 'Could not send coupon offer');
+    } finally {
+      setSendingOffer(false);
+    }
+  }
+
+  function openCouponEmail(lead) {
+    const email = String(lead?.email || '').trim();
+    if (!email) return;
+    const code = couponCode.trim().toUpperCase() || 'COMEBACK20';
+    const subject = encodeURIComponent(`Special offer for your Finley Pro upgrade (${code})`);
+    const body = encodeURIComponent(
+      `Hi ${lead?.displayName || 'there'},\n\nWe noticed you started upgrading to Finley Pro (${lead?.lastPlanCode || lead?.planCode || 'PRO'}). Here is a coupon code to help you complete your upgrade: ${code}\n\nOpen Finley -> Settings -> Membership & Plans to activate it.\n\nBest,\nTeam Finley`
+    );
+    Linking.openURL(`mailto:${email}?subject=${subject}&body=${body}`).catch(() => {});
+  }
+
   async function saveRolloutPolicy() {
     if (rolloutLinkError) {
       setError(rolloutLinkError);
@@ -496,6 +565,7 @@ export function AdminScreen({ theme, currentUid, settings }) {
       <SegmentedControl
         options={[
           { key: 'users', label: 'Users & Audit', icon: 'people-outline' },
+          { key: 'revenue', label: 'Revenue & Leads', icon: 'trending-up-outline' },
           { key: 'plans', label: 'Plans Catalog', icon: 'diamond-outline' },
           { key: 'rollout', label: 'App Rollout', icon: 'cloud-upload-outline' },
           { key: 'inbox', label: `Support (${inquiries.filter((i) => i.status === 'OPEN').length})`, icon: 'mail-unread-outline' },
@@ -503,7 +573,7 @@ export function AdminScreen({ theme, currentUid, settings }) {
         value={adminTab}
         onChange={setAdminTab}
         theme={theme}
-        style={{ marginBottom: gridGap, maxWidth: isWide ? 640 : undefined }}
+        style={{ marginBottom: gridGap, maxWidth: isWide ? 820 : undefined }}
       />
 
       {error ? (
@@ -1221,6 +1291,326 @@ export function AdminScreen({ theme, currentUid, settings }) {
             ) : null}
           </View>
         </Card>
+      ) : adminTab === 'revenue' ? (
+        <View style={{ gap: gridGap }}>
+          {/* Revenue KPI Strip */}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: gridGap }}>
+            {[
+              {
+                label: 'TOTAL REVENUE',
+                value: formatMoney(revenueData?.kpis?.totalRevenueInr || 0, settings, false),
+                sub: `${revenueData?.kpis?.paidOrders || 0} paid orders`,
+                icon: 'cash-outline',
+                tint: theme.emerald,
+              },
+              {
+                label: 'EST. MRR',
+                value: formatMoney(revenueData?.kpis?.mrrEstimateInr || 0, settings, false),
+                sub: `${revenueData?.kpis?.activePaidSubscribers || 0} paid • ${revenueData?.kpis?.trialingSubscribers || 0} trial`,
+                icon: 'trending-up-outline',
+                tint: theme.primary,
+              },
+              {
+                label: 'CONVERSION RATE',
+                value: `${revenueData?.kpis?.conversionRatePct ?? 0}%`,
+                sub: `${revenueData?.kpis?.totalOrders || 0} total checkouts`,
+                icon: 'pie-chart-outline',
+                tint: theme.indigo,
+              },
+              {
+                label: 'TRYING TO BUY (LEADS)',
+                value: `${(revenueData?.leads || []).length}`,
+                sub: `${revenueData?.kpis?.abandonedOrders || 0} unpaid / expired / failed`,
+                icon: 'person-add-outline',
+                tint: theme.amber,
+              },
+            ].map((kpi) => (
+              <StatTile
+                key={kpi.label}
+                label={kpi.label}
+                value={kpi.value}
+                subtitle={kpi.sub}
+                icon={kpi.icon}
+                tint={kpi.tint}
+                theme={theme}
+                style={{ flex: 1, minWidth: isDesktop ? 210 : 148 }}
+              />
+            ))}
+          </View>
+
+          {/* Revenue Breakdown by Plan */}
+          {(revenueData?.planBreakdown || []).length > 0 ? (
+            <Card theme={theme}>
+              <SectionHeader
+                title="Revenue & Attempts by Plan"
+                subtitle="Compare paid conversions vs abandoned checkouts across plans"
+                right={
+                  <AppButton
+                    title={revenueLoading ? 'Refreshing...' : 'Refresh'}
+                    icon="refresh-outline"
+                    size="sm"
+                    variant="secondary"
+                    loading={revenueLoading}
+                    onPress={loadRevenueDashboard}
+                    theme={theme}
+                  />
+                }
+                theme={theme}
+              />
+              <View style={{ gap: 10 }}>
+                {(revenueData.planBreakdown || []).map((p) => {
+                  const total = Math.max(1, (p.paidCount || 0) + (p.abandonedCount || 0));
+                  const pct = Math.round(((p.paidCount || 0) * 100) / total);
+                  return (
+                    <View
+                      key={p.planCode}
+                      style={{
+                        padding: 10,
+                        borderRadius: RADII.md,
+                        backgroundColor: theme.surfaceAlt,
+                        borderWidth: 1,
+                        borderColor: theme.border,
+                        gap: 6,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <Text style={{ fontSize: 13, fontWeight: '800', color: theme.text }}>{p.planCode}</Text>
+                        <Text style={{ fontSize: 13, fontWeight: '900', color: theme.emerald }}>
+                          {formatMoney(p.revenueInr || 0, settings, false)}
+                        </Text>
+                      </View>
+                      <View style={{ height: 6, borderRadius: 99, backgroundColor: theme.border, overflow: 'hidden' }}>
+                        <View style={{ width: `${pct}%`, height: '100%', backgroundColor: theme.emerald }} />
+                      </View>
+                      <Text style={{ fontSize: 11, color: theme.textMuted }}>
+                        {p.paidCount} paid • {p.abandonedCount} unpaid/abandoned • {pct}% conversion
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </Card>
+          ) : null}
+
+          {/* Coupon Outreach Composer */}
+          {couponTarget ? (
+            <Card theme={theme} style={{ borderColor: theme.primary, backgroundColor: theme.primarySoft }}>
+              <SectionHeader
+                title={`Send Coupon Offer to ${couponTarget.displayName || couponTarget.email}`}
+                subtitle={`Email: ${couponTarget.email} • Plan attempted: ${couponTarget.lastPlanCode || couponTarget.planCode}`}
+                theme={theme}
+              />
+              <View style={{ gap: 10 }}>
+                <InputField
+                  label="Coupon / Offer Code"
+                  value={couponCode}
+                  onChangeText={setCouponCode}
+                  placeholder="COMEBACK20"
+                  theme={theme}
+                />
+                <InputField
+                  label="Custom Message (Optional)"
+                  multiline
+                  value={couponMsg}
+                  onChangeText={setCouponMsg}
+                  placeholder="Finish your Finley Pro upgrade with a special discount!"
+                  theme={theme}
+                />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <AppButton
+                    title="Send Push Offer"
+                    icon="send-outline"
+                    variant="primary"
+                    loading={sendingOffer}
+                    onPress={handleSendCouponOffer}
+                    theme={theme}
+                  />
+                  <AppButton
+                    title="Open Email Draft"
+                    icon="mail-outline"
+                    variant="secondary"
+                    onPress={() => openCouponEmail(couponTarget)}
+                    theme={theme}
+                  />
+                  <AppButton
+                    title="Cancel"
+                    variant="secondary"
+                    onPress={() => setCouponTarget(null)}
+                    theme={theme}
+                  />
+                </View>
+              </View>
+            </Card>
+          ) : null}
+
+          {/* High-Intent Leads & Orders Table */}
+          <Card theme={theme}>
+            <SectionHeader
+              title="Subscription Activity & High-Intent Leads"
+              subtitle="Follow up with users who started checkout and convert them with a coupon"
+              right={
+                <AppButton
+                  title="Refresh"
+                  icon="refresh-outline"
+                  size="sm"
+                  variant="secondary"
+                  loading={revenueLoading}
+                  onPress={loadRevenueDashboard}
+                  theme={theme}
+                />
+              }
+              theme={theme}
+            />
+
+            <View style={[styles.chipRow, { marginBottom: 12 }]}>
+              {[
+                { key: 'leads', label: `High-Intent Leads (${(revenueData?.leads || []).length})` },
+                { key: 'paid', label: `Paid (${revenueData?.kpis?.paidOrders || 0})` },
+                { key: 'abandoned', label: `Unpaid / Failed (${revenueData?.kpis?.abandonedOrders || 0})` },
+                { key: 'all', label: `All Orders (${(revenueData?.recentOrders || []).length})` },
+              ].map((chip) => {
+                const active = revenueFilter === chip.key;
+                return (
+                  <Pressable
+                    key={chip.key}
+                    onPress={() => setRevenueFilter(chip.key)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                        borderColor: active ? theme.primary : theme.border,
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? '#fff' : theme.text }}>
+                      {chip.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {revenueLoading && !revenueData ? (
+              <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 20 }} />
+            ) : revenueFilter === 'leads' ? (
+              (revenueData?.leads || []).length === 0 ? (
+                <Text style={{ fontSize: 12.5, color: theme.textMuted, paddingVertical: 14 }}>
+                  No abandoned checkout leads right now.
+                </Text>
+              ) : (
+                <View style={{ gap: 10 }}>
+                  {(revenueData.leads || []).map((lead) => (
+                    <View
+                      key={lead.uid}
+                      style={{
+                        padding: 12,
+                        borderRadius: RADII.md,
+                        backgroundColor: theme.surfaceAlt,
+                        borderWidth: 1,
+                        borderColor: theme.border,
+                        gap: 8,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={{ fontSize: 13.5, fontWeight: '800', color: theme.text }} numberOfLines={1}>
+                            {lead.displayName || 'Finley Member'}
+                          </Text>
+                          <Text style={{ fontSize: 11.5, color: theme.textMuted }} numberOfLines={1}>
+                            {lead.email || lead.uid} • {lead.attemptCount} attempt(s)
+                          </Text>
+                        </View>
+                        <Badge
+                          label={lead.lastStatus || 'CREATED'}
+                          tone={lead.lastStatus === 'FAILED' ? 'danger' : 'warning'}
+                          theme={theme}
+                        />
+                      </View>
+                      <Text style={{ fontSize: 12, color: theme.textMuted }}>
+                        Tried <Text style={{ fontWeight: '800', color: theme.text }}>{lead.lastPlanCode}</Text> ({formatMoney(lead.lastAmount || 0, settings, false)})
+                        {lead.lastAttemptAt ? ` • ${String(lead.lastAttemptAt).slice(0, 16).replace('T', ' ')}` : ''}
+                      </Text>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                        <AppButton
+                          title="Send Coupon Push"
+                          icon="gift-outline"
+                          size="sm"
+                          variant="emerald"
+                          onPress={() => setCouponTarget(lead)}
+                          theme={theme}
+                        />
+                        <AppButton
+                          title="Email Coupon"
+                          icon="mail-outline"
+                          size="sm"
+                          variant="secondary"
+                          onPress={() => openCouponEmail(lead)}
+                          theme={theme}
+                        />
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )
+            ) : (
+              (() => {
+                const list = (revenueData?.recentOrders || []).filter((o) => {
+                  if (revenueFilter === 'paid') return o.status === 'PAID';
+                  if (revenueFilter === 'abandoned') return o.status !== 'PAID';
+                  return true;
+                });
+                if (list.length === 0) {
+                  return (
+                    <Text style={{ fontSize: 12.5, color: theme.textMuted, paddingVertical: 14 }}>
+                      No matching payment orders found.
+                    </Text>
+                  );
+                }
+                return (
+                  <View style={{ gap: 8 }}>
+                    {list.map((o) => (
+                      <View
+                        key={o.orderId}
+                        style={{
+                          padding: 10,
+                          borderRadius: RADII.md,
+                          backgroundColor: theme.surfaceAlt,
+                          borderWidth: 1,
+                          borderColor: theme.border,
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.text }} numberOfLines={1}>
+                            {o.displayName || o.email || o.uid} • {o.planCode}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: theme.textMuted }} numberOfLines={1}>
+                            {o.orderId} • {o.provider} ({o.mode})
+                            {o.createdAt ? ` • ${String(o.createdAt).slice(0, 16).replace('T', ' ')}` : ''}
+                          </Text>
+                        </View>
+                        <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                          <Text style={{ fontSize: 13, fontWeight: '900', color: theme.text }}>
+                            {formatMoney(o.amount || 0, settings, false)}
+                          </Text>
+                          <Badge
+                            label={o.status}
+                            tone={o.status === 'PAID' ? 'success' : o.status === 'FAILED' ? 'danger' : 'warning'}
+                            theme={theme}
+                          />
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                );
+              })()
+            )}
+          </Card>
+        </View>
       ) : (
         <Card theme={theme}>
           <SectionHeader
