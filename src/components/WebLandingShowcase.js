@@ -672,29 +672,6 @@ export function WebDownloadHubCard({
           </Pressable>
 
           <Pressable
-            onPress={() => openDownloadUrl('https://github.com/sav98aman/finley-releases/releases/download/newest/Finley.zip')}
-            style={[
-              {
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
-                backgroundColor: '#FFFFFF',
-                borderWidth: 1,
-                borderColor: '#D2D2D7',
-                paddingHorizontal: 16,
-                paddingVertical: 10,
-                borderRadius: 99,
-              },
-              webCursor,
-            ]}
-          >
-            <Ionicons name="download-outline" size={15} color="#1D1D1F" />
-            <Text style={{ fontSize: 12.5, fontWeight: '600', color: '#1D1D1F' }}>
-              {`iOS Simulator (.zip)`}
-            </Text>
-          </Pressable>
-
-          <Pressable
             onPress={onScrollToAuth}
             style={[
               {
@@ -715,9 +692,6 @@ export function WebDownloadHubCard({
             <Text style={{ fontSize: 12.5, fontWeight: '600', color: '#1D1D1F' }}>Open Web App</Text>
           </Pressable>
         </View>
-        <Text style={{ fontSize: 11, color: '#86868B', textAlign: 'center', marginTop: 2 }}>
-          iOS Simulator (.zip) is for Mac Xcode Simulator only. Real iPhones use iPhone Web App (Safari → Add to Home Screen) until App Store / TestFlight launches.
-        </Text>
       </View>
 
       {showVersionHistory && platforms.android.versions.length > 0 ? (
