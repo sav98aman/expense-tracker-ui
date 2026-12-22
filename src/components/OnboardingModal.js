@@ -9,6 +9,9 @@ import { useWebModalBehavior } from './BottomSheet';
 import { formatMoney } from '../utils/format';
 import { AlertBanner, AppButton, Badge, Card, InputField } from './ui/AppPrimitives';
 import { FinleyLogo } from './ui/FinleyLogo';
+import { LanguagePickerView } from './LanguagePickerView';
+import { useI18n } from '../i18n/I18nContext';
+import { DEFAULT_LANGUAGE, DEFAULT_LANGUAGE_MODE } from '../i18n/languages';
 
 const CURRENCY_OPTIONS = ENV_CONFIG.supportedCurrencies;
 
@@ -66,11 +69,14 @@ export function OnboardingModal({
   onEnableAutoSms,
 }) {
   const { isWide } = useResponsive();
+  const { language: ctxLang, languageMode: ctxLangMode, setLanguagePreference, t } = useI18n();
   const categories = data?.categories || [];
   const paymentMethods = data?.paymentMethods || [];
   const currencyPresets = data?.currencyPresets || {};
 
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(0);
+  const [selectedLang, setSelectedLang] = useState(ctxLang || DEFAULT_LANGUAGE);
+  const [selectedLangMode, setSelectedLangMode] = useState(ctxLangMode || DEFAULT_LANGUAGE_MODE);
   const [currency, setCurrency] = useState(data?.settings?.Currency || ENV_CONFIG.defaultCurrency);
   const [salaryStr, setSalaryStr] = useState('');
   const [warnThreshold, setWarnThreshold] = useState(ENV_CONFIG.defaultWarnThreshold);
@@ -95,7 +101,9 @@ export function OnboardingModal({
 
   useEffect(() => {
     if (!visible) return;
-    setStep(1);
+    setStep(0);
+    setSelectedLang(data?.settings?.PreferredLanguage || ctxLang || DEFAULT_LANGUAGE);
+    setSelectedLangMode(data?.settings?.LanguageMode || ctxLangMode || DEFAULT_LANGUAGE_MODE);
     setError('');
     setCustomCategories([]);
     setCustomCatName('');
@@ -243,6 +251,9 @@ export function OnboardingModal({
           Locale: preset.locale || ENV_CONFIG.defaultLocale,
           Timezone: preset.timezone || ENV_CONFIG.defaultTimezone,
           Country: preset.country || ENV_CONFIG.defaultCountry,
+          PreferredLanguage: selectedLang,
+          LanguageMode: selectedLangMode,
+          LanguageOnboardingDone: true,
           QuickSetupDone: true,
         },
         categoryUpdates: [...existingUpdates, ...newCustomPayloads],
@@ -298,21 +309,25 @@ export function OnboardingModal({
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                 <FinleyLogo size={26} />
-                <Badge label={`STEP ${step} OF 3 • QUICK SETUP`} tone="primary" theme={theme} />
+                <Badge label={`STEP ${step + 1} OF 4 • QUICK SETUP`} tone="primary" theme={theme} />
               </View>
               <Text style={[styles.title, { color: theme.text }]}>
-                {step === 1
-                  ? 'Set your income & currency'
-                  : step === 2
-                    ? 'Personalize your monthly budgets'
-                    : 'Payment channels & capture'}
+                {step === 0
+                  ? t('language.heading')
+                  : step === 1
+                    ? 'Set your income & currency'
+                    : step === 2
+                      ? 'Personalize your monthly budgets'
+                      : 'Payment channels & capture'}
               </Text>
               <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 2 }}>
-                {step === 1
-                  ? 'So Finley calculates Safe-to-Spend accurately from your real cashflow.'
-                  : step === 2
-                    ? 'Auto-allocated to your categories—adjust any limit directly.'
-                    : 'Confirm how you pay and optionally enable automatic capture.'}
+                {step === 0
+                  ? t('language.description')
+                  : step === 1
+                    ? 'So Finley calculates Safe-to-Spend accurately from your real cashflow.'
+                    : step === 2
+                      ? 'Auto-allocated to your categories—adjust any limit directly.'
+                      : 'Confirm how you pay and optionally enable automatic capture.'}
               </Text>
             </View>
             <Pressable onPress={onSkip} hitSlop={10} style={webCursor}>
@@ -321,7 +336,7 @@ export function OnboardingModal({
           </View>
 
           <View style={[styles.progressTrack, { backgroundColor: theme.surfaceAlt }]}>
-            <View style={[styles.progressFill, { width: `${(step / 3) * 100}%`, backgroundColor: theme.primary }]} />
+            <View style={[styles.progressFill, { width: `${((step + 1) / 4) * 100}%`, backgroundColor: theme.primary }]} />
           </View>
 
           {error ? (
@@ -329,7 +344,20 @@ export function OnboardingModal({
           ) : null}
 
           <ScrollView style={{ marginTop: 12 }} contentContainerStyle={{ paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
-            {step === 1 ? (
+            {step === 0 ? (
+              <LanguagePickerView
+                theme={theme}
+                selectedCode={selectedLang}
+                selectedMode={selectedLangMode}
+                onSelect={(code, mode) => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setSelectedLang(code);
+                  setSelectedLangMode(mode);
+                  setLanguagePreference(code, mode);
+                }}
+                maxListHeight={isWide ? 280 : 250}
+              />
+            ) : step === 1 ? (
               <View style={{ gap: 14 }}>
                 <View>
                   <Text style={[styles.label, { color: theme.textMuted }]}>Preferred Currency</Text>
@@ -650,7 +678,7 @@ export function OnboardingModal({
           </ScrollView>
 
           <View style={styles.footerBtns}>
-            {step > 1 ? (
+            {step > 0 ? (
               <AppButton
                 title="Back"
                 variant="secondary"
@@ -659,7 +687,18 @@ export function OnboardingModal({
                 style={{ flex: 1 }}
               />
             ) : null}
-            {step === 1 ? (
+            {step === 0 ? (
+              <AppButton
+                title={t('common.continue')}
+                icon="arrow-forward"
+                onPress={() => {
+                  setLanguagePreference(selectedLang, selectedLangMode);
+                  setStep(1);
+                }}
+                theme={theme}
+                style={{ flex: 2 }}
+              />
+            ) : step === 1 ? (
               <AppButton
                 title="Next: Budget Split"
                 icon="arrow-forward"

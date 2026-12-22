@@ -28,6 +28,10 @@ import {
   SectionHeader,
 } from '../components/ui/AppPrimitives';
 import { LegalDocumentModal } from '../components/LegalDocumentModal';
+import { BottomSheet } from '../components/BottomSheet';
+import { LanguagePickerView } from '../components/LanguagePickerView';
+import { useI18n } from '../i18n/I18nContext';
+import { getLanguageMeta } from '../i18n/languages';
 
 const CURRENCY_LABELS = { INR: 'INR (₹)', USD: 'USD ($)', EUR: 'EUR (€)', GBP: 'GBP (£)', AED: 'AED' };
 const THRESHOLD_PRESETS = [70, 75, 80, 85, 90];
@@ -226,7 +230,13 @@ export function SettingsScreen({
   const [smsOpen, setSmsOpen] = useState(false);
   const [salary, setSalary] = useState(String(settings.MonthlySalary || ''));
   const [warnPercent, setWarnPercent] = useState(() => toPercentText(settings.WarnThreshold));
+  const { language, languageMode, setLanguagePreference, t } = useI18n();
   const [selectedCurrency, setSelectedCurrency] = useState(settings.Currency || 'INR');
+  const [langModalOpen, setLangModalOpen] = useState(false);
+  const [draftLang, setDraftLang] = useState(language);
+  const [draftLangMode, setDraftLangMode] = useState(languageMode);
+  const [savingLang, setSavingLang] = useState(false);
+  const activeLangMeta = getLanguageMeta(language);
   const [status, setStatus] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
   const [legalModal, setLegalModal] = useState({ visible: false, tab: 'terms', focus: null });
@@ -486,6 +496,38 @@ export function SettingsScreen({
         onPress={() => onOpenSubscriptions?.('membership')}
         theme={theme}
       />
+    </Card>
+  );
+
+  // 2B. APP LANGUAGE SECTION (Profile -> Settings -> App Language)
+  const LanguageSection = (
+    <Card theme={theme}>
+      <Pressable
+        onPress={() => {
+          setDraftLang(language);
+          setDraftLangMode(languageMode);
+          setLangModalOpen(true);
+        }}
+        style={[styles.collapseHeader, webCursor]}
+      >
+        <View style={[styles.iconBox, { backgroundColor: theme.emeraldSoft }]}>
+          <Ionicons name="language-outline" size={18} color={theme.emerald} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ fontSize: 15.5, fontWeight: '800', color: theme.text }}>
+            {t('settings.languageRowTitle')}
+          </Text>
+          <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 1 }} numberOfLines={1}>
+            {activeLangMeta.nativeName} • {activeLangMeta.englishName} ({languageMode === 'mixed' ? 'Mixed' : 'Full'})
+          </Text>
+        </View>
+        <Badge
+          label={activeLangMeta.code.toUpperCase()}
+          tone="primary"
+          theme={theme}
+        />
+        <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
+      </Pressable>
     </Card>
   );
 
@@ -1371,6 +1413,7 @@ export function SettingsScreen({
         <View style={{ flexDirection: 'row', gap: gridGap, alignItems: 'flex-start' }}>
           <View style={{ flex: 0.94, minWidth: 0, gap: gridGap }}>
             {ProfileSection}
+            {LanguageSection}
             {MembershipSection}
             <Card theme={theme}>{SecurityBody}</Card>
             <Card theme={theme}>{PushBody}</Card>
@@ -1384,6 +1427,7 @@ export function SettingsScreen({
       ) : (
         <View style={{ gap: gridGap }}>
           {ProfileSection}
+          {LanguageSection}
           {MembershipSection}
           <Text style={[styles.microLabel, { color: theme.textMuted, paddingHorizontal: 4, marginTop: 4 }]}>
             PREFERENCES &amp; AUTOMATION
@@ -1397,6 +1441,66 @@ export function SettingsScreen({
           {SupportAndAccountSection}
         </View>
       )}
+
+      {/* App Language Modal */}
+      <BottomSheet
+        isOpen={langModalOpen}
+        onClose={() => setLangModalOpen(false)}
+        title={t('language.settingsTitle')}
+        subtitle={t('language.settingsSubtitle')}
+        theme={theme}
+        maxWidth={560}
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <AppButton
+              title={t('common.cancel')}
+              variant="secondary"
+              onPress={() => setLangModalOpen(false)}
+              theme={theme}
+              style={{ flex: 1 }}
+            />
+            <AppButton
+              title={t('common.applySave')}
+              variant="emerald"
+              loading={savingLang}
+              onPress={async () => {
+                setSavingLang(true);
+                setLanguagePreference(draftLang, draftLangMode);
+                try {
+                  if (onSaveSettings) {
+                    await onSaveSettings({
+                      PreferredLanguage: draftLang,
+                      LanguageMode: draftLangMode,
+                      LanguageOnboardingDone: true,
+                    });
+                  }
+                  const chosen = getLanguageMeta(draftLang);
+                  setLangModalOpen(false);
+                  setBanner({ type: 'ok', text: `Language updated to ${chosen.englishName} (${draftLangMode}).` });
+                } catch (err) {
+                  setBanner({ type: 'err', text: err?.message || 'Could not save language preference.' });
+                } finally {
+                  setSavingLang(false);
+                }
+              }}
+              theme={theme}
+              style={{ flex: 1.6 }}
+            />
+          </View>
+        }
+      >
+        <LanguagePickerView
+          theme={theme}
+          selectedCode={draftLang}
+          selectedMode={draftLangMode}
+          onSelect={(code, mode) => {
+            Haptics.selectionAsync().catch(() => {});
+            setDraftLang(code);
+            setDraftLangMode(mode);
+          }}
+          maxListHeight={isWide ? 320 : 280}
+        />
+      </BottomSheet>
 
       <ConfirmModal
         visible={signOutConfirmOpen}

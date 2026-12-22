@@ -18,6 +18,7 @@ import {
   InputField,
   SegmentedControl,
 } from '../components/ui/AppPrimitives';
+import { useI18n } from '../i18n/I18nContext';
 
 const FALLBACK_MODES = ['UPI', 'Card', 'Cash', 'NetBanking'];
 
@@ -32,7 +33,7 @@ export function AddScreen({
   onSavePaymentMethod,
   onReadClipboard,
 }) {
-  const [entryType, setEntryType] = useState('All');
+  const [entryType, setEntryType] = useState('Expense');
   const [amountStr, setAmountStr] = useState('0');
   const [amountFocused, setAmountFocused] = useState(false);
   const amountInputRef = useRef(null);
@@ -54,10 +55,19 @@ export function AddScreen({
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState({ type: '', text: '' });
 
-  const { isDesktop, isWide, padX, gridGap } = useResponsive();
+  const { isWide, padX, gridGap } = useResponsive();
+  const { t, formatDate } = useI18n();
 
   const currencySymbol = getCurrencySymbol(settings?.Currency);
   const currentSalary = Number(settings?.MonthlySalary || 0);
+  const numericAmount = Number(amountStr) || 0;
+  const formattedDateChip = useMemo(() => {
+    const today = todayIsoDate();
+    if (date === today) return t('common.today');
+    const d = new Date(`${date}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return date;
+    return formatDate(d, { day: 'numeric', month: 'short' });
+  }, [date, t, formatDate]);
 
   const visibleCategories = useMemo(
     () => (entryType === 'All' ? categories : categories.filter((c) => c.type === entryType)),
@@ -130,7 +140,7 @@ export function AddScreen({
   async function handleSave() {
     const num = Number(amountStr);
     if (!(num > 0)) {
-      showNotice('error', 'Enter an amount above 0 before saving.');
+      showNotice('error', t('add.errorAmount'));
       return;
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -159,7 +169,7 @@ export function AddScreen({
       setMyShare('');
       setQuickText('');
       setMoodTag('None');
-      showNotice('success', 'Entry saved to your Ledger.');
+      showNotice('success', t('add.savedSuccess'));
     } catch (err) {
       showNotice('error', err.message || 'Save failed');
     } finally {
@@ -258,33 +268,43 @@ export function AddScreen({
     alignSelf: 'center',
   };
 
+  const saveButtonTitle = saving
+    ? t('add.saving')
+    : numericAmount > 0
+      ? t(isInvestmentEntry ? 'add.saveInvestAmt' : 'add.saveExpenseAmt', {
+          amount: `${currencySymbol}${numericAmount.toLocaleString('en-IN')}`,
+        })
+      : t(isInvestmentEntry ? 'add.saveInvest' : 'add.saveExpense');
+
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: padX,
-          paddingTop: isWide ? 20 : 8,
-          paddingBottom: isWide ? 28 : 16,
+          paddingTop: isWide ? 20 : 10,
+          paddingBottom: isWide ? 28 : 20,
         }}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        {/* Top Filter & Smart Actions */}
+        {/* Top Entry Type & Smart Actions */}
         <View
           style={[
             styles.topRow,
             {
               flexDirection: isWide ? 'row' : 'column',
               alignItems: isWide ? 'center' : 'stretch',
-              marginBottom: isWide ? gridGap : 8,
+              marginBottom: isWide ? gridGap : 10,
+              gap: isWide ? 10 : 8,
             },
           ]}
         >
           <SegmentedControl
             options={[
-              { key: 'All', label: 'All' },
-              { key: 'Expense', label: 'Debit' },
-              { key: 'Investment', label: 'Invest' },
+              { key: 'Expense', label: t('add.tabExpense') },
+              { key: 'Investment', label: t('add.tabInvest') },
+              { key: 'All', label: t('add.tabAll') },
             ]}
             value={entryType}
             onChange={(val) => {
@@ -295,38 +315,70 @@ export function AddScreen({
             style={{ width: isWide ? 280 : '100%' }}
           />
 
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            <AppButton
-              title="Auto SMS"
-              icon="chatbubble-ellipses-outline"
-              variant="soft"
-              size="sm"
+          <View style={[styles.actionRow, !isWide && { width: '100%' }]}>
+            <Pressable
               onPress={() => setSmsOpen(true)}
-              theme={theme}
-            />
+              style={({ pressed, hovered }) => [
+                styles.quickActionPill,
+                !isWide && { flex: 1 },
+                {
+                  backgroundColor: hovered ? theme.primarySoft : theme.primarySoft,
+                  borderColor: `${theme.primary}25`,
+                  opacity: pressed ? 0.8 : 1,
+                },
+                webCursor,
+              ]}
+            >
+              <Ionicons name="chatbubble-ellipses-outline" size={14} color={theme.onPrimarySoft || theme.primary} />
+              <Text style={[styles.quickActionText, { color: theme.onPrimarySoft || theme.primary }]} numberOfLines={1}>
+                {t('add.autoSms')}
+              </Text>
+            </Pressable>
+
             {onSaveSettings ? (
-              <AppButton
-                title="Income +"
-                icon="cash-outline"
-                variant="secondary"
-                size="sm"
+              <Pressable
                 onPress={() => {
                   setIncomeMode('add');
                   setIncomeInput('');
                   setIncomeOpen(true);
                 }}
-                theme={theme}
-              />
+                style={({ pressed, hovered }) => [
+                  styles.quickActionPill,
+                  !isWide && { flex: 1 },
+                  {
+                    backgroundColor: hovered ? theme.emeraldSoft : theme.surface,
+                    borderColor: theme.border,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                  webCursor,
+                ]}
+              >
+                <Ionicons name="add-circle-outline" size={14} color={theme.emerald} />
+                <Text style={[styles.quickActionText, { color: theme.text }]} numberOfLines={1}>
+                  {t('add.income')}
+                </Text>
+              </Pressable>
             ) : null}
+
             {!isWide ? (
-              <AppButton
-                title="Note / Split"
-                icon="sparkles-outline"
-                variant="secondary"
-                size="sm"
+              <Pressable
                 onPress={() => setDetailsOpen(true)}
-                theme={theme}
-              />
+                style={({ pressed, hovered }) => [
+                  styles.quickActionPill,
+                  { flex: 1 },
+                  {
+                    backgroundColor: hovered ? theme.surfaceAlt : theme.surface,
+                    borderColor: myShare ? theme.primary : theme.border,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                  webCursor,
+                ]}
+              >
+                <Ionicons name="cut-outline" size={14} color={myShare ? theme.primary : theme.textMuted} />
+                <Text style={[styles.quickActionText, { color: myShare ? theme.primary : theme.text }]} numberOfLines={1}>
+                  {myShare ? `Split ₹${myShare}` : t('add.splitDate')}
+                </Text>
+              </Pressable>
             ) : null}
           </View>
         </View>
@@ -341,44 +393,82 @@ export function AddScreen({
           />
         ) : null}
 
-        {/* Responsive Workspace Grid: Two-Column on Wide/Desktop, Single-Column Keypad on Mobile */}
-        <View style={[isWide ? styles.wideGrid : undefined, { gap: gridGap }]}>
-          {/* LEFT COLUMN: Amount Display + Categories + Subcategories + Payment & Mood */}
-          <View style={isWide ? { flex: 1.15, gap: gridGap } : { gap: 8 }}>
-            <Card theme={theme} padding={isWide ? 20 : 12}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: isWide ? 8 : 4, flexWrap: 'wrap', gap: 5 }}>
+        {/* Responsive Workspace Grid: Two-Column on Wide/Desktop, Single-Column on Mobile */}
+        <View style={[isWide ? styles.wideGrid : undefined, { gap: isWide ? gridGap : 10 }]}>
+          {/* LEFT COLUMN: Amount Hero + Categories & Payment */}
+          <View style={isWide ? { flex: 1.15, gap: gridGap } : { gap: 10 }}>
+            <Card
+              theme={theme}
+              padding={isWide ? 20 : 14}
+              style={{
+                borderColor: amountFocused
+                  ? isInvestmentEntry
+                    ? theme.emerald
+                    : theme.primary
+                  : theme.border,
+              }}
+            >
+              {/* Clean Amount Header: Type + Date Chip */}
+              <View style={styles.amountHeaderRow}>
                 <Badge
-                  label={isInvestmentEntry ? 'INVESTMENT • SIP / ASSET (+)' : 'DEBIT • EXPENSE OUTFLOW (-)'}
+                  label={isInvestmentEntry ? t('add.investBadge') : t('add.expenseBadge')}
                   tone={isInvestmentEntry ? 'success' : 'danger'}
                   icon={isInvestmentEntry ? 'trending-up-outline' : 'arrow-up-circle-outline'}
                   theme={theme}
                 />
-                <View style={{ flexDirection: 'row', gap: 5, flexWrap: 'wrap' }}>
-                  <Badge
-                    label={`${category}${subCategory ? ` › ${subCategory}` : ''}`}
-                    tone="primary"
-                    theme={theme}
-                  />
-                  <Badge label={paymentMode} tone="indigo" theme={theme} />
-                  {moodTag !== 'None' ? (
-                    <Badge
-                      label={moodTag}
-                      tone={moodTag === 'Regret' ? 'danger' : moodTag === 'Joy' ? 'success' : 'neutral'}
-                      theme={theme}
-                    />
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {numericAmount > 0 ? (
+                    <Pressable
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setAmountStr('0');
+                      }}
+                      hitSlop={6}
+                      style={[
+                        styles.clearPill,
+                        { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+                        webCursor,
+                      ]}
+                    >
+                      <Ionicons name="close" size={12} color={theme.textMuted} />
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textMuted }}>{t('common.clear')}</Text>
+                    </Pressable>
                   ) : null}
+
+                  <Pressable
+                    onPress={() => setDetailsOpen(true)}
+                    style={({ pressed }) => [
+                      styles.dateChip,
+                      {
+                        backgroundColor: theme.surfaceAlt,
+                        borderColor: theme.border,
+                        opacity: pressed ? 0.78 : 1,
+                      },
+                      webCursor,
+                    ]}
+                  >
+                    <Ionicons name="calendar-outline" size={12} color={theme.textMuted} />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: theme.text }}>
+                      {formattedDateChip}
+                    </Text>
+                  </Pressable>
                 </View>
               </View>
 
+              {/* Hero Amount Input */}
               <Pressable
                 onPress={() => amountInputRef.current?.focus()}
-                style={[styles.amountHero, !isWide && { paddingVertical: 4 }]}
+                style={[
+                  styles.amountHero,
+                  !isWide && { paddingVertical: 8 },
+                ]}
               >
                 <Text
                   numberOfLines={1}
                   style={[
                     styles.currency,
-                    !isWide && { fontSize: 26 },
+                    !isWide && { fontSize: 28 },
                     { color: isInvestmentEntry ? theme.emerald : theme.rose },
                   ]}
                 >
@@ -404,10 +494,10 @@ export function AddScreen({
                   accessibilityLabel="Transaction amount"
                   style={[
                     styles.amountDigits,
-                    !isWide && { fontSize: 38 },
+                    !isWide && { fontSize: 42 },
                     {
                       color: theme.text,
-                      width: Math.max(38, Math.min(220, ((amountFocused && amountStr === '0' ? '0' : amountStr).length || 1) * (isWide ? 28 : 24) + 10)),
+                      width: Math.max(44, Math.min(230, ((amountFocused && amountStr === '0' ? '0' : amountStr).length || 1) * (isWide ? 28 : 26) + 12)),
                       maxWidth: '72%',
                       textAlign: 'left',
                       paddingVertical: 0,
@@ -418,8 +508,8 @@ export function AddScreen({
                 />
               </Pressable>
 
-              {/* Quick-add amount pills matching Figma */}
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 7, marginTop: isWide ? 10 : 6 }}>
+              {/* Balanced Quick-Add Amount Pills */}
+              <View style={styles.presetRow}>
                 {[100, 500, 1000, 5000].map((preset) => (
                   <Pressable
                     key={preset}
@@ -430,19 +520,24 @@ export function AddScreen({
                         return String(Math.min(9999999, base + preset));
                       });
                     }}
-                    style={({ hovered }) => [
+                    style={({ pressed, hovered }) => [
+                      styles.presetPill,
                       {
-                        paddingHorizontal: 13,
-                        paddingVertical: 6,
-                        borderRadius: RADII.pill,
-                        backgroundColor: hovered ? theme.primarySoft : theme.surfaceAlt,
-                        borderWidth: 1,
-                        borderColor: theme.border,
+                        backgroundColor: hovered || pressed ? theme.primarySoft : theme.surfaceAlt,
+                        borderColor: hovered || pressed ? `${theme.primary}45` : theme.border,
                       },
                       webCursor,
                     ]}
                   >
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text, fontVariant: ['tabular-nums'] }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: theme.text,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
                       +{currencySymbol}{preset.toLocaleString('en-IN')}
                     </Text>
                   </Pressable>
@@ -456,16 +551,16 @@ export function AddScreen({
                   value={quickText}
                   onChangeText={applyQuickText}
                   theme={theme}
-                  style={{ marginTop: 10 }}
+                  style={{ marginTop: 12 }}
                 />
               ) : null}
             </Card>
 
             {/* Category, Sub-category & Payment Dropdowns + Mood */}
-            <Card theme={theme} padding={isWide ? 18 : 12}>
+            <Card theme={theme} padding={isWide ? 18 : 14}>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <OptionDropdown
-                  label="Category"
+                  label={t('add.category')}
                   kind="category"
                   value={category}
                   placeholder="Select category"
@@ -487,10 +582,10 @@ export function AddScreen({
                 />
 
                 <OptionDropdown
-                  label="Sub-category"
+                  label={t('add.subCategory')}
                   kind="subcategory"
                   value={subCategory}
-                  placeholder="Optional"
+                  placeholder={t('common.optional')}
                   allowClear
                   options={subCategoryOptions}
                   onSelect={(val) => setSubCategory(val)}
@@ -501,7 +596,7 @@ export function AddScreen({
               </View>
 
               <OptionDropdown
-                label="Payment Method"
+                label={t('add.paymentMethod')}
                 kind="payment"
                 value={paymentMode}
                 placeholder="Select payment mode"
@@ -512,17 +607,23 @@ export function AddScreen({
                 onSelect={(val) => setPaymentMode(val)}
                 onCreateCustom={onSavePaymentMethod ? handleCreatePaymentCustom : undefined}
                 theme={theme}
-                style={{ marginTop: 10 }}
+                style={{ marginTop: 12 }}
               />
 
-              {/* Separate Spend Mood Row */}
-              <View style={[styles.cardTitleRow, { marginTop: isWide ? 12 : 10, marginBottom: 6 }]}>
-                <Text style={[styles.cardLabel, { color: theme.textMuted }]}>SPEND MOOD (OPTIONAL)</Text>
+              {/* Subtle Divider + Spend Mood Row */}
+              <View style={[styles.subtleDivider, { backgroundColor: theme.border }]} />
+
+              <View style={styles.cardTitleRow}>
+                <Text style={[styles.cardLabel, { color: theme.textMuted }]}>{t('add.spendMood')}</Text>
+                <Text style={{ fontSize: 10.5, fontWeight: '600', color: theme.textSubtle }}>{t('common.optional')}</Text>
               </View>
-              <View style={styles.wrapChips}>
-                {['Essential', 'Joy', 'Regret'].map((mood) => {
+              <View style={styles.moodRow}>
+                {[
+                  { key: 'Essential', label: t('add.moodEssential'), icon: 'shield-checkmark-outline', color: theme.indigo },
+                  { key: 'Joy', label: t('add.moodJoy'), icon: 'sparkles-outline', color: theme.emerald },
+                  { key: 'Regret', label: t('add.moodRegret'), icon: 'alert-circle-outline', color: theme.rose },
+                ].map(({ key: mood, label: moodLabel, icon, color }) => {
                   const active = moodTag === mood;
-                  const color = mood === 'Regret' ? theme.rose : mood === 'Joy' ? theme.emerald : theme.indigo;
                   return (
                     <Pressable
                       key={mood}
@@ -531,17 +632,17 @@ export function AddScreen({
                         setMoodTag((prev) => (prev === mood ? 'None' : mood));
                       }}
                       style={[
-                        styles.miniChip,
-                        !isWide && { paddingHorizontal: 10, paddingVertical: 5 },
+                        styles.moodChip,
                         {
-                          backgroundColor: active ? `${color}22` : theme.surface,
+                          backgroundColor: active ? `${color}1A` : theme.surfaceAlt,
                           borderColor: active ? color : theme.border,
                         },
                         webCursor,
                       ]}
                     >
-                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? color : theme.textMuted }}>
-                        {mood}
+                      <Ionicons name={icon} size={13} color={active ? color : theme.textMuted} />
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: active ? color : theme.textMuted }}>
+                        {moodLabel}
                       </Text>
                     </Pressable>
                   );
@@ -550,60 +651,66 @@ export function AddScreen({
             </Card>
           </View>
 
-          {/* RIGHT COLUMN: Where/Why/Split/Date + Desktop Submit */}
-          <View style={isWide ? { flex: 0.88, gap: gridGap } : { gap: 8, marginTop: 8 }}>
-            <Card theme={theme} padding={isWide ? 18 : 12}>
-              <Text style={[styles.cardLabel, { color: theme.textMuted, marginBottom: 8 }]}>DETAILS</Text>
-              <View style={{ flexDirection: 'row', gap: 10, marginBottom: isWide ? 10 : 0 }}>
+          {/* RIGHT COLUMN: Where/Why/Split/Date + Quick Parse */}
+          <View style={isWide ? { flex: 0.88, gap: gridGap } : { gap: 10 }}>
+            <Card theme={theme} padding={isWide ? 18 : 14}>
+              <Text style={[styles.cardLabel, { color: theme.textMuted, marginBottom: 10 }]}>{t('add.details')}</Text>
+
+              <View style={{ gap: 10 }}>
                 <InputField
-                  label={isWide ? (isInvestmentEntry ? 'Platform / Fund' : 'Where (Merchant)') : undefined}
-                  placeholder={isInvestmentEntry ? 'Platform (Groww...)' : 'Where (Swiggy...)'}
+                  label={isInvestmentEntry ? t('add.platformLabel') : t('add.merchantLabel')}
+                  placeholder={isInvestmentEntry ? 'e.g. Groww, Zerodha...' : t('add.merchantPlaceholder')}
+                  icon="storefront-outline"
                   value={merchant}
                   onChangeText={setMerchant}
                   theme={theme}
-                  style={{ flex: 0.95 }}
                 />
                 <InputField
-                  label={isWide ? 'Why (Description)' : undefined}
-                  placeholder={isInvestmentEntry ? 'SIP / Folio note...' : 'Why / Note...'}
+                  label={t('add.noteLabel')}
+                  placeholder={isInvestmentEntry ? 'SIP / Folio note...' : t('add.notePlaceholder')}
+                  icon="document-text-outline"
                   value={description}
                   onChangeText={setDescription}
                   theme={theme}
-                  style={{ flex: 1.15 }}
                 />
-              </View>
 
-              {isWide ? (
-                <View style={{ flexDirection: 'row', gap: 10 }}>
+                {!isWide ? (
                   <InputField
-                    label="Date (YYYY-MM-DD)"
-                    value={date}
-                    onChangeText={setDate}
+                    label={t('add.quickParseLabel')}
+                    placeholder={t('add.quickParsePlaceholder')}
+                    icon="flash-outline"
+                    value={quickText}
+                    onChangeText={applyQuickText}
                     theme={theme}
-                    style={{ flex: 1 }}
                   />
-                  <InputField
-                    label="My Share Only (Split)"
-                    keyboardType="numeric"
-                    placeholder="Blank = full amount"
-                    value={myShare}
-                    onChangeText={setMyShare}
-                    theme={theme}
-                    style={{ flex: 1 }}
-                  />
-                </View>
-              ) : null}
+                ) : (
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <InputField
+                      label="Date (YYYY-MM-DD)"
+                      icon="calendar-outline"
+                      value={date}
+                      onChangeText={setDate}
+                      theme={theme}
+                      style={{ flex: 1 }}
+                    />
+                    <InputField
+                      label="My Share Only (Split)"
+                      icon="cut-outline"
+                      keyboardType="numeric"
+                      placeholder="Blank = full amount"
+                      value={myShare}
+                      onChangeText={setMyShare}
+                      theme={theme}
+                      style={{ flex: 1 }}
+                    />
+                  </View>
+                )}
+              </View>
             </Card>
 
             {isWide ? (
               <AppButton
-                title={
-                  saving
-                    ? 'Saving...'
-                    : isInvestmentEntry
-                      ? 'Save Investment (+)'
-                      : 'Save Debit / Expense (-)'
-                }
+                title={saveButtonTitle}
                 icon="checkmark-circle"
                 variant={isInvestmentEntry ? 'emerald' : 'primary'}
                 size="lg"
@@ -616,25 +723,31 @@ export function AddScreen({
         </View>
       </ScrollView>
 
+      {/* Pinned Mobile Save Bar with Live Context */}
       {!isWide ? (
         <View
-          style={{
-            paddingHorizontal: padX,
-            paddingTop: 8,
-            paddingBottom: 10,
-            borderTopWidth: 1,
-            borderTopColor: theme.border,
-            backgroundColor: theme.bg,
-          }}
+          style={[
+            styles.mobileSaveBar,
+            {
+              paddingHorizontal: padX,
+              borderTopColor: theme.border,
+              backgroundColor: theme.surface,
+            },
+          ]}
         >
+          <View style={styles.mobileSummaryRow}>
+            <Text style={{ fontSize: 11.5, fontWeight: '600', color: theme.textMuted }} numberOfLines={1}>
+              {category}
+              {subCategory ? ` › ${subCategory}` : ''} • {paymentMode} • {formattedDateChip}
+            </Text>
+            {myShare ? (
+              <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primary }}>
+                My share {currencySymbol}{myShare}
+              </Text>
+            ) : null}
+          </View>
           <AppButton
-            title={
-              saving
-                ? 'Saving...'
-                : isInvestmentEntry
-                  ? 'Save Investment (+)'
-                  : 'Save Debit / Expense (-)'
-            }
+            title={saveButtonTitle}
             icon="checkmark-circle"
             variant={isInvestmentEntry ? 'emerald' : 'primary'}
             size="lg"
@@ -829,7 +942,44 @@ export function AddScreen({
 const styles = StyleSheet.create({
   container: { flex: 1 },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  actionRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  quickActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
+  quickActionText: { fontSize: 12, fontWeight: '700' },
   wideGrid: { flexDirection: 'row', alignItems: 'flex-start' },
+  amountHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  clearPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
+  dateChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
   amountHero: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -845,8 +995,51 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? { whiteSpace: 'nowrap' } : null),
   },
   amountDigits: { fontSize: 44, fontWeight: '900', fontVariant: ['tabular-nums'], letterSpacing: -1 },
+  presetRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 7,
+    marginTop: 6,
+  },
+  presetPill: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 7,
+    paddingHorizontal: 4,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
+  subtleDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: 12,
+  },
   cardTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   cardLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  moodRow: { flexDirection: 'row', gap: 8 },
+  moodChip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
+  mobileSaveBar: {
+    paddingTop: 10,
+    paddingBottom: Platform.OS === 'ios' ? 20 : 12,
+    borderTopWidth: 1,
+  },
+  mobileSummaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
   inlineAction: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 99 },
   hScroll: { gap: 8, alignItems: 'center' },
   wrapChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, alignItems: 'center' },

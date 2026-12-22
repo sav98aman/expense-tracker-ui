@@ -180,7 +180,30 @@ export function AdminScreen({ theme, currentUid, settings }) {
   // Revenue & Leads analytics state
   const [revenueData, setRevenueData] = useState(null);
   const [revenueLoading, setRevenueLoading] = useState(false);
-  const [revenueFilter, setRevenueFilter] = useState('leads'); // 'leads' | 'paid' | 'abandoned' | 'all'
+  const [revenueFilter, setRevenueFilter] = useState('leads');
+  const [expandedCustomerUid, setExpandedCustomerUid] = useState('');
+  const [showUnpaidHistory, setShowUnpaidHistory] = useState(false);
+  const [userDetailOpen, setUserDetailOpen] = useState(false);
+  const [userDetailLoading, setUserDetailLoading] = useState(false);
+  const [userDetail, setUserDetail] = useState(null);
+  const [detailShowAllOrders, setDetailShowAllOrders] = useState(false);
+
+  const openUserDetail = useCallback(async (uid) => {
+    if (!uid) return;
+    setUserDetailOpen(true);
+    setUserDetailLoading(true);
+    setUserDetail(null);
+    setDetailShowAllOrders(false);
+    try {
+      const res = await api.adminGetUserDetail(uid);
+      setUserDetail(res.data || null);
+    } catch (err) {
+      setBanner({ type: 'err', text: err?.message || 'Could not load user details.' });
+      setUserDetailOpen(false);
+    } finally {
+      setUserDetailLoading(false);
+    }
+  }, []); // 'leads' | 'paid' | 'abandoned' | 'all'
   const [couponTarget, setCouponTarget] = useState(null);
   const [couponCode, setCouponCode] = useState('COMEBACK20');
   const [couponMsg, setCouponMsg] = useState('');
@@ -1306,13 +1329,28 @@ export function AdminScreen({ theme, currentUid, settings }) {
         </Card>
       ) : adminTab === 'revenue' ? (
         <View style={{ gap: gridGap }}>
+          {revenueData?.kpis && revenueData.kpis.paymentEnvironment !== 'live' ? (
+            <AlertBanner
+              tone="warning"
+              text={
+                revenueData.kpis.testPaidOrders > 0
+                  ? `Test / Sandbox Payment Mode (${String(revenueData.kpis.paymentEnvironment || 'test').toUpperCase()}) is active — real money is not collected. ${revenueData.kpis.testPaidOrders} test/demo order(s) totaling ${formatMoney(revenueData.kpis.testRevenueInr || 0, settings, false)} are excluded from Real Revenue.`
+                  : `Test / Sandbox Payment Mode (${String(revenueData.kpis.paymentEnvironment || 'test').toUpperCase()}) is active — switch to live Razorpay/Stripe keys to collect real payments.`
+              }
+              theme={theme}
+            />
+          ) : null}
+
           {/* Revenue KPI Strip */}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: gridGap }}>
             {[
               {
-                label: 'TOTAL REVENUE',
+                label: 'REAL REVENUE (LIVE)',
                 value: formatMoney(revenueData?.kpis?.totalRevenueInr || 0, settings, false),
-                sub: `${revenueData?.kpis?.paidOrders || 0} paid orders`,
+                sub:
+                  (revenueData?.kpis?.testPaidOrders || 0) > 0
+                    ? `${revenueData?.kpis?.paidOrders || 0} live • ${revenueData?.kpis?.testPaidOrders} test (${formatMoney(revenueData?.kpis?.testRevenueInr || 0, settings, false)})`
+                    : `${revenueData?.kpis?.paidOrders || 0} live paid orders`,
                 icon: 'cash-outline',
                 tint: theme.emerald,
               },
@@ -1396,7 +1434,9 @@ export function AdminScreen({ theme, currentUid, settings }) {
                         <View style={{ width: `${pct}%`, height: '100%', backgroundColor: theme.emerald }} />
                       </View>
                       <Text style={{ fontSize: 11, color: theme.textMuted }}>
-                        {p.paidCount} paid • {p.abandonedCount} unpaid/abandoned • {pct}% conversion
+                        {p.paidCount || 0} live paid
+                        {(p.testPaidCount || 0) > 0 ? ` • ${p.testPaidCount} test (${formatMoney(p.testRevenueInr || 0, settings, false)})` : ''}
+                        {' '}• {p.abandonedCount || 0} unpaid/abandoned • {pct}% conversion
                       </Text>
                     </View>
                   );
@@ -1477,8 +1517,9 @@ export function AdminScreen({ theme, currentUid, settings }) {
 
             <View style={[styles.chipRow, { marginBottom: 12 }]}>
               {[
+                { key: 'customers', label: `Customer History (${(revenueData?.customerPurchaseHistory || []).length})` },
                 { key: 'leads', label: `High-Intent Leads (${(revenueData?.leads || []).length})` },
-                { key: 'paid', label: `Paid (${revenueData?.kpis?.paidOrders || 0})` },
+                { key: 'paid', label: `Paid (${(revenueData?.kpis?.paidOrders || 0) + (revenueData?.kpis?.testPaidOrders || 0)})` },
                 { key: 'abandoned', label: `Unpaid / Failed (${revenueData?.kpis?.abandonedOrders || 0})` },
                 { key: 'all', label: `All Orders (${(revenueData?.recentOrders || []).length})` },
               ].map((chip) => {
@@ -1506,6 +1547,184 @@ export function AdminScreen({ theme, currentUid, settings }) {
 
             {revenueLoading && !revenueData ? (
               <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 20 }} />
+            ) : revenueFilter === 'customers' ? (
+              (revenueData?.customerPurchaseHistory || []).length === 0 ? (
+                <Text style={{ fontSize: 12.5, color: theme.textMuted, paddingVertical: 14 }}>
+                  No customer purchase records yet.
+                </Text>
+              ) : (
+                <View style={{ gap: 10 }}>
+                  {(revenueData.customerPurchaseHistory || []).map((c) => {
+                    const isOpen = expandedCustomerUid === c.uid;
+                    const paidHistory = c.successfulOrders || [];
+                    const fullHistory = c.allOrders || [];
+                    const listToShow = showUnpaidHistory ? fullHistory : paidHistory;
+                    return (
+                      <View
+                        key={c.uid}
+                        style={{
+                          padding: 12,
+                          borderRadius: RADII.md,
+                          backgroundColor: theme.surfaceAlt,
+                          borderWidth: 1,
+                          borderColor: isOpen ? theme.primary : theme.border,
+                          gap: 8,
+                        }}
+                      >
+                        <Pressable
+                          onPress={() => setExpandedCustomerUid((prev) => (prev === c.uid ? '' : c.uid))}
+                          style={[{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }, webCursor]}
+                        >
+                          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <Text style={{ fontSize: 13.5, fontWeight: '800', color: theme.text }} numberOfLines={1}>
+                                {c.displayName || 'Finley Member'}
+                              </Text>
+                              <Badge
+                                label={c.currentPlan || 'FREE'}
+                                tone={c.currentPlan && c.currentPlan !== 'FREE' ? 'success' : 'neutral'}
+                                theme={theme}
+                              />
+                              {c.trialUsed ? (
+                                <Badge label="TRIAL USED" tone="warning" theme={theme} />
+                              ) : null}
+                            </View>
+                            <Text style={{ fontSize: 11.5, color: theme.textMuted }} numberOfLines={1}>
+                              {c.email || '—'} • ID: {c.uid}
+                            </Text>
+                          </View>
+
+                          <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                            <Text style={{ fontSize: 13.5, fontWeight: '900', color: c.livePaidCount > 0 ? theme.emerald : theme.text }}>
+                              {formatMoney(c.totalLiveSpentInr || 0, settings, false)}
+                            </Text>
+                            <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.textMuted }}>
+                              {c.successfulPayments || 0} paid
+                              {(c.testPaidCount || 0) > 0 ? ` (${c.testPaidCount} test)` : ''}
+                            </Text>
+                          </View>
+                        </Pressable>
+
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                          <Pressable
+                            onPress={() => openUserDetail(c.uid)}
+                            style={[
+                              {
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 4,
+                                paddingHorizontal: 10,
+                                paddingVertical: 5,
+                                borderRadius: RADII.pill,
+                                backgroundColor: theme.primarySoft,
+                              },
+                              webCursor,
+                            ]}
+                          >
+                            <Ionicons name="person-circle-outline" size={14} color={theme.primary} />
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primary }}>
+                              Open Full User Dashboard
+                            </Text>
+                          </Pressable>
+                        </View>
+
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingTop: 4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border }}>
+                          <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                            <Text style={{ fontWeight: '800', color: theme.text }}>{c.successfulPayments || 0}</Text> successful payments
+                          </Text>
+                          <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                            <Text style={{ fontWeight: '800', color: theme.text }}>{c.totalOrdersPlaced || 0}</Text> orders placed
+                          </Text>
+                          <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                            <Text style={{ fontWeight: '800', color: theme.text }}>{c.failedOrAbandonedCount || 0}</Text> unpaid/failed
+                          </Text>
+                          {c.totalTestSpentInr > 0 ? (
+                            <Text style={{ fontSize: 11.5, color: theme.amber }}>
+                              Test value: {formatMoney(c.totalTestSpentInr, settings, false)}
+                            </Text>
+                          ) : null}
+                          {c.lastPaidAt ? (
+                            <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                              Last paid: {String(c.lastPaidAt).slice(0, 10)} ({c.lastPaidPlan})
+                            </Text>
+                          ) : null}
+                        </View>
+
+                        {isOpen ? (
+                          <View style={{ gap: 6, marginTop: 4, paddingTop: 8, borderTopWidth: 1, borderTopColor: theme.border }}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                              <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.4 }}>
+                                {showUnpaidHistory ? `ALL ORDERS (${fullHistory.length})` : `SUCCESSFUL PAYMENTS ONLY (${paidHistory.length})`}
+                              </Text>
+                              <Pressable
+                                onPress={() => setShowUnpaidHistory((v) => !v)}
+                                style={webCursor}
+                              >
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primary }}>
+                                  {showUnpaidHistory ? 'Show paid only' : 'Include unpaid / created'}
+                                </Text>
+                              </Pressable>
+                            </View>
+
+                            {listToShow.length === 0 ? (
+                              <Text style={{ fontSize: 11.5, color: theme.textMuted, paddingVertical: 6 }}>
+                                No successful payments yet for this user.
+                              </Text>
+                            ) : (
+                              listToShow.map((ord) => (
+                                <View
+                                  key={ord.orderId}
+                                  style={{
+                                    padding: 9,
+                                    borderRadius: RADII.sm,
+                                    backgroundColor: theme.surface,
+                                    borderWidth: 1,
+                                    borderColor: theme.border,
+                                    flexDirection: 'row',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: 8,
+                                  }}
+                                >
+                                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                    <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }} numberOfLines={1}>
+                                      {ord.planCode} • {ord.provider}
+                                    </Text>
+                                    <Text style={{ fontSize: 10.5, color: theme.textMuted }} numberOfLines={1}>
+                                      Order: {ord.providerOrderId || ord.orderId}
+                                      {ord.providerPaymentId ? ` • PayID: ${ord.providerPaymentId}` : ''}
+                                    </Text>
+                                    <Text style={{ fontSize: 10.5, color: theme.textMuted }}>
+                                      {ord.completedAt ? `Paid ${String(ord.completedAt).slice(0, 16).replace('T', ' ')}` : `Created ${String(ord.createdAt || '').slice(0, 16).replace('T', ' ')}`}
+                                    </Text>
+                                  </View>
+                                  <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                                    <Text style={{ fontSize: 12.5, fontWeight: '900', color: theme.text }}>
+                                      {formatMoney(ord.amount || 0, settings, false)}
+                                    </Text>
+                                    <View style={{ flexDirection: 'row', gap: 4 }}>
+                                      <Badge
+                                        label={String(ord.mode || 'demo').toUpperCase()}
+                                        tone={ord.isRealMoney ? 'success' : 'warning'}
+                                        theme={theme}
+                                      />
+                                      <Badge
+                                        label={ord.status}
+                                        tone={ord.status === 'PAID' ? 'success' : ord.status === 'FAILED' ? 'danger' : 'warning'}
+                                        theme={theme}
+                                      />
+                                    </View>
+                                  </View>
+                                </View>
+                              ))
+                            )}
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              )
             ) : revenueFilter === 'leads' ? (
               (revenueData?.leads || []).length === 0 ? (
                 <Text style={{ fontSize: 12.5, color: theme.textMuted, paddingVertical: 14 }}>
@@ -1583,26 +1802,35 @@ export function AdminScreen({ theme, currentUid, settings }) {
                 return (
                   <View style={{ gap: 8 }}>
                     {list.map((o) => (
-                      <View
+                      <Pressable
                         key={o.orderId}
-                        style={{
-                          padding: 10,
-                          borderRadius: RADII.md,
-                          backgroundColor: theme.surfaceAlt,
-                          borderWidth: 1,
-                          borderColor: theme.border,
-                          flexDirection: 'row',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: 8,
-                        }}
+                        onPress={() => openUserDetail(o.uid)}
+                        style={({ pressed, hovered }) => [
+                          {
+                            padding: 11,
+                            borderRadius: RADII.md,
+                            backgroundColor: hovered ? theme.surface : theme.surfaceAlt,
+                            borderWidth: 1,
+                            borderColor: hovered ? theme.primary : theme.border,
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 8,
+                            opacity: pressed ? 0.85 : 1,
+                          },
+                          webCursor,
+                        ]}
                       >
-                        <View style={{ flex: 1, minWidth: 0 }}>
+                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                           <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.text }} numberOfLines={1}>
-                            {o.displayName || o.email || o.uid} • {o.planCode}
+                            {o.displayName || 'Finley Member'} • {o.planCode}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: theme.primary, fontWeight: '700' }} numberOfLines={1}>
+                            {o.email || 'No email'} • UID: {o.uid}
                           </Text>
                           <Text style={{ fontSize: 11, color: theme.textMuted }} numberOfLines={1}>
                             {o.orderId} • {o.provider} ({o.mode})
+                            {o.providerPaymentId ? ` • PayID: ${o.providerPaymentId}` : ''}
                             {o.createdAt ? ` • ${String(o.createdAt).slice(0, 16).replace('T', ' ')}` : ''}
                           </Text>
                         </View>
@@ -1610,13 +1838,23 @@ export function AdminScreen({ theme, currentUid, settings }) {
                           <Text style={{ fontSize: 13, fontWeight: '900', color: theme.text }}>
                             {formatMoney(o.amount || 0, settings, false)}
                           </Text>
-                          <Badge
-                            label={o.status}
-                            tone={o.status === 'PAID' ? 'success' : o.status === 'FAILED' ? 'danger' : 'warning'}
-                            theme={theme}
-                          />
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                            {o.mode ? (
+                              <Badge
+                                label={String(o.mode).toUpperCase()}
+                                tone={o.isRealMoney ? 'success' : 'warning'}
+                                theme={theme}
+                              />
+                            ) : null}
+                            <Badge
+                              label={o.status}
+                              tone={o.status === 'PAID' ? 'success' : o.status === 'FAILED' ? 'danger' : 'warning'}
+                              theme={theme}
+                            />
+                            <Ionicons name="chevron-forward" size={14} color={theme.textMuted} />
+                          </View>
                         </View>
-                      </View>
+                      </Pressable>
                     ))}
                   </View>
                 );
@@ -1869,6 +2107,254 @@ export function AdminScreen({ theme, currentUid, settings }) {
           ))
         ) : (
           <Text style={{ color: theme.textMuted, paddingVertical: 16 }}>No transactions logged yet.</Text>
+        )}
+      </BottomSheet>
+
+      {/* Admin User 360° Detail Dashboard */}
+      <BottomSheet
+        isOpen={userDetailOpen}
+        onClose={() => setUserDetailOpen(false)}
+        title={userDetail?.user?.displayName || 'User 360° Dashboard'}
+        subtitle={
+          userDetail?.user
+            ? `${userDetail.user.email || '—'} • UID: ${userDetail.user.uid}`
+            : 'Loading complete user profile, plans & monthly history...'
+        }
+        theme={theme}
+        maxWidth={680}
+        footer={
+          userDetail?.user ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <AppButton
+                title="Send Coupon Push"
+                icon="gift-outline"
+                variant="emerald"
+                size="sm"
+                onPress={() => {
+                  setUserDetailOpen(false);
+                  setCouponTarget({
+                    uid: userDetail.user.uid,
+                    displayName: userDetail.user.displayName,
+                    email: userDetail.user.email,
+                    lastPlanCode: userDetail.subscription?.planCode || 'PRO_MONTHLY',
+                  });
+                }}
+                theme={theme}
+              />
+              <AppButton
+                title="Email Coupon"
+                icon="mail-outline"
+                variant="secondary"
+                size="sm"
+                onPress={() =>
+                  openCouponEmail({
+                    uid: userDetail.user.uid,
+                    displayName: userDetail.user.displayName,
+                    email: userDetail.user.email,
+                    lastPlanCode: userDetail.subscription?.planCode || 'PRO_MONTHLY',
+                  })
+                }
+                theme={theme}
+              />
+              <AppButton
+                title="Close"
+                variant="secondary"
+                size="sm"
+                onPress={() => setUserDetailOpen(false)}
+                theme={theme}
+              />
+            </View>
+          ) : null
+        }
+      >
+        {userDetailLoading || !userDetail ? (
+          <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 28 }} />
+        ) : (
+          <View style={{ gap: 14 }}>
+            {/* Identity & Subscription Metadata */}
+            <View
+              style={{
+                padding: 12,
+                borderRadius: RADII.md,
+                backgroundColor: theme.surfaceAlt,
+                borderWidth: 1,
+                borderColor: theme.border,
+                gap: 6,
+              }}
+            >
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <Badge label={`PLAN: ${userDetail.subscription?.planCode || 'FREE'}`} tone={userDetail.subscription?.planCode !== 'FREE' ? 'success' : 'neutral'} theme={theme} />
+                <Badge label={`STATUS: ${userDetail.subscription?.status || 'ACTIVE'}`} tone="primary" theme={theme} />
+                <Badge
+                  label={userDetail.subscription?.trialUsed ? '3D TRIAL USED' : '3D TRIAL AVAILABLE'}
+                  tone={userDetail.subscription?.trialUsed ? 'warning' : 'success'}
+                  theme={theme}
+                />
+                <Badge label={`LANG: ${String(userDetail.user?.preferredLanguage || 'en').toUpperCase()}`} tone="neutral" theme={theme} />
+              </View>
+              <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                Provider: {userDetail.user?.provider} • Logins: {userDetail.user?.loginCount || 0}
+                {userDetail.user?.lastPlatform ? ` • Last: ${userDetail.user.lastPlatform}` : ''}
+                {userDetail.user?.lastLoginAt ? ` (${String(userDetail.user.lastLoginAt).slice(0, 10)})` : ''}
+              </Text>
+              {userDetail.subscription?.currentPeriodEnd ? (
+                <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                  Plan valid until: {String(userDetail.subscription.currentPeriodEnd).slice(0, 10)}
+                </Text>
+              ) : null}
+            </View>
+
+            {/* 4 Key Analytics Tiles */}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {[
+                { label: 'SUCCESSFUL PAID', val: `${userDetail.orderStats?.successfulPayments || 0}`, sub: `Live: ${userDetail.orderStats?.livePaidCount || 0} • Test: ${userDetail.orderStats?.testPaidCount || 0}`, color: theme.emerald },
+                { label: 'TOTAL ORDERS', val: `${userDetail.orderStats?.totalOrdersPlaced || 0}`, sub: `${userDetail.orderStats?.unpaidOrFailedCount || 0} unpaid/failed`, color: theme.amber },
+                { label: 'TRANSACTIONS', val: `${userDetail.transactionStats?.totalTransactions || 0}`, sub: 'All-time entries', color: theme.primary },
+                { label: 'VOLUME TRACKED', val: formatMoney(userDetail.transactionStats?.totalVolume || 0, settings, false), sub: `Exp + Inv`, color: theme.indigo },
+              ].map((t) => (
+                <View
+                  key={t.label}
+                  style={{
+                    flex: 1,
+                    minWidth: 132,
+                    padding: 10,
+                    borderRadius: RADII.md,
+                    backgroundColor: theme.surface,
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                    gap: 2,
+                  }}
+                >
+                  <Text style={{ fontSize: 9.5, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.5 }}>{t.label}</Text>
+                  <Text style={{ fontSize: 17, fontWeight: '900', color: t.color }}>{t.val}</Text>
+                  <Text style={{ fontSize: 10.5, color: theme.textSubtle }}>{t.sub}</Text>
+                </View>
+              ))}
+            </View>
+
+            {/* Plans Bought vs Not Bought */}
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.5 }}>
+                PLAN ANALYSIS
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {(userDetail.planAnalysis?.plansBought || []).length > 0 ? (
+                  userDetail.planAnalysis.plansBought.map((p) => (
+                    <Badge key={`b-${p.planCode}`} label={`BOUGHT: ${p.planCode} (×${p.count})`} tone="success" theme={theme} />
+                  ))
+                ) : (
+                  <Badge label="NO PLANS BOUGHT YET" tone="neutral" theme={theme} />
+                )}
+                {(userDetail.planAnalysis?.plansNotBought || []).map((code) => (
+                  <Badge key={`n-${code}`} label={`NOT BOUGHT: ${code}`} tone="danger" theme={theme} />
+                ))}
+              </View>
+            </View>
+
+            {/* Monthly Transaction Records Breakdown */}
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.5 }}>
+                MONTHLY RECORDS ({(userDetail.monthlyRecords || []).length} MONTHS)
+              </Text>
+              {(userDetail.monthlyRecords || []).length === 0 ? (
+                <Text style={{ fontSize: 12, color: theme.textMuted }}>No transactions recorded yet.</Text>
+              ) : (
+                (userDetail.monthlyRecords || []).map((m) => (
+                  <View
+                    key={m.monthKey}
+                    style={{
+                      padding: 10,
+                      borderRadius: RADII.sm,
+                      backgroundColor: theme.surfaceAlt,
+                      borderWidth: 1,
+                      borderColor: theme.border,
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <View>
+                      <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.text }}>{m.monthKey}</Text>
+                      <Text style={{ fontSize: 11, color: theme.textMuted }}>{m.txCount} transactions</Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={{ fontSize: 12.5, fontWeight: '900', color: theme.text }}>
+                        {formatMoney(m.totalVolume || 0, settings, false)}
+                      </Text>
+                      <Text style={{ fontSize: 10.5, color: theme.textMuted }}>
+                        Exp {formatMoney(m.expenseTotal || 0, settings, false)} • Inv {formatMoney(m.investmentTotal || 0, settings, false)}
+                      </Text>
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
+
+            {/* Complete Payment History */}
+            <View style={{ gap: 6 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.5 }}>
+                  PAYMENT HISTORY
+                </Text>
+                <Pressable onPress={() => setDetailShowAllOrders((v) => !v)} style={webCursor}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primary }}>
+                    {detailShowAllOrders ? 'Show paid only' : `Show all orders (${(userDetail.paymentHistory || []).length})`}
+                  </Text>
+                </Pressable>
+              </View>
+              {(() => {
+                const items = (userDetail.paymentHistory || []).filter((o) =>
+                  detailShowAllOrders ? true : o.status === 'PAID'
+                );
+                if (items.length === 0) {
+                  return (
+                    <Text style={{ fontSize: 12, color: theme.textMuted }}>
+                      {detailShowAllOrders ? 'No orders placed yet.' : 'No successful payments yet.'}
+                    </Text>
+                  );
+                }
+                return items.map((ord) => (
+                  <View
+                    key={ord.orderId}
+                    style={{
+                      padding: 10,
+                      borderRadius: RADII.sm,
+                      backgroundColor: theme.surface,
+                      borderWidth: 1,
+                      borderColor: theme.border,
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
+                        {ord.planCode} • {ord.provider}
+                      </Text>
+                      <Text style={{ fontSize: 10.5, color: theme.textMuted }} numberOfLines={1}>
+                        Order: {ord.providerOrderId || ord.orderId}
+                        {ord.providerPaymentId ? ` • PayID: ${ord.providerPaymentId}` : ''}
+                      </Text>
+                      <Text style={{ fontSize: 10.5, color: theme.textSubtle }}>
+                        {ord.completedAt ? `Paid ${String(ord.completedAt).slice(0, 16).replace('T', ' ')}` : `Created ${String(ord.createdAt || '').slice(0, 16).replace('T', ' ')}`}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                      <Text style={{ fontSize: 12.5, fontWeight: '900', color: theme.text }}>
+                        {formatMoney(ord.amount || 0, settings, false)}
+                      </Text>
+                      <View style={{ flexDirection: 'row', gap: 4 }}>
+                        <Badge label={String(ord.mode || 'demo').toUpperCase()} tone={ord.isRealMoney ? 'success' : 'warning'} theme={theme} />
+                        <Badge label={ord.status} tone={ord.status === 'PAID' ? 'success' : ord.status === 'FAILED' ? 'danger' : 'warning'} theme={theme} />
+                      </View>
+                    </View>
+                  </View>
+                ));
+              })()}
+            </View>
+          </View>
         )}
       </BottomSheet>
 

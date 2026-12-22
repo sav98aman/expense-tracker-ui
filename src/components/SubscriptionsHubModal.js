@@ -210,7 +210,7 @@ export function SubscriptionsHubModal({
     try {
       const res = await api.startProTrial();
       setSubOverview(res);
-      setBanner({ type: 'ok', text: '14-day Finley Pro Trial activated!' });
+      setBanner({ type: 'ok', text: '3-day Finley Pro Trial activated! (One-time trial)' });
       await onRefreshBootstrap?.();
     } catch (err) {
       setBanner({ type: 'err', text: err.message || 'Could not start trial.' });
@@ -999,13 +999,17 @@ export function SubscriptionsHubModal({
                   <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
                     {!current.trialUsed && !current.isPro ? (
                       <AppButton
-                        title="Start 14-Day Free Pro Trial"
+                        title="Start 3-Day Free Pro Trial"
                         variant="emerald"
                         size="sm"
                         disabled={busy}
                         onPress={handleStartTrial}
                         theme={theme}
                       />
+                    ) : !current.isPro && current.trialUsed ? (
+                      <Text style={{ fontSize: 11.5, color: theme.textMuted, fontWeight: '600', alignSelf: 'center' }}>
+                        One-time 3-day free trial already used on this account.
+                      </Text>
                     ) : null}
                     {current.isPro && !current.cancelAtPeriodEnd ? (
                       <AppButton

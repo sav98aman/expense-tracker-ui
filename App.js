@@ -65,6 +65,17 @@ import { AppShell } from './src/components/ui/AppShell';
 import { FinleyLogo } from './src/components/ui/FinleyLogo';
 import { SplashScreen } from './src/components/ui/SplashScreen';
 import { AppButton } from './src/components/ui/AppPrimitives';
+import { I18nProvider, useI18n } from './src/i18n/I18nContext';
+
+function SettingsI18nSync({ settings }) {
+  const { syncFromSettings } = useI18n();
+  useEffect(() => {
+    if (settings?.PreferredLanguage) {
+      syncFromSettings(settings);
+    }
+  }, [settings?.PreferredLanguage, settings?.LanguageMode, syncFromSettings]);
+  return null;
+}
 
 const BASE_TABS = [
   { key: 'home', label: 'Home', icon: 'home-outline', activeIcon: 'home' },
@@ -100,16 +111,24 @@ function getWebTabFromLocation() {
 }
 
 export default function App() {
+  return (
+    <I18nProvider>
+      <FinleyAppRoot />
+    </I18nProvider>
+  );
+}
+
+function FinleyAppRoot() {
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     if (!document.getElementById('finley-google-fonts')) {
       const link = document.createElement('link');
       link.id = 'finley-google-fonts';
       link.rel = 'stylesheet';
-      link.href = 'https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap';
+      link.href = 'https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Gujarati:wght@400;600;700&family=Noto+Sans+Gurmukhi:wght@400;600;700&family=Noto+Sans+Kannada:wght@400;600;700&family=Noto+Sans+Malayalam:wght@400;600;700&family=Noto+Sans+Oriya:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&family=Noto+Sans+Telugu:wght@400;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap';
       document.head.appendChild(link);
     }
-    document.body.style.fontFamily = "'Instrument Sans', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif";
+    document.body.style.fontFamily = "'Instrument Sans', 'Plus Jakarta Sans', 'Noto Sans Devanagari', 'Noto Sans Telugu', 'Noto Sans Tamil', 'Noto Sans Kannada', 'Noto Sans Malayalam', 'Noto Sans Bengali', 'Noto Sans Gujarati', 'Noto Sans Gurmukhi', 'Noto Sans Oriya', -apple-system, BlinkMacSystemFont, sans-serif";
   }, []);
 
   const [user, setUser] = useState(isFirebaseConfigured ? undefined : null);
@@ -467,16 +486,24 @@ export default function App() {
     };
   }, [activeUser, silentSyncBootstrap]);
 
+  const { t } = useI18n();
   const role = data?.user?.role || 'user';
   const isAdmin = role === 'admin';
 
   const tabs = useMemo(() => {
-    if (!isAdmin) return BASE_TABS;
-    return [
-      ...BASE_TABS,
-      { key: 'admin', label: 'Admin', icon: 'shield-checkmark-outline', activeIcon: 'shield-checkmark' },
+    const localizedBase = [
+      { key: 'home', label: t('nav.home'), icon: 'home-outline', activeIcon: 'home' },
+      { key: 'expenses', label: t('nav.history'), icon: 'receipt-outline', activeIcon: 'receipt' },
+      { key: 'add', label: t('add.tabExpense'), icon: 'add', activeIcon: 'add' },
+      { key: 'insights', label: t('nav.insights'), icon: 'pie-chart-outline', activeIcon: 'pie-chart' },
+      { key: 'settings', label: t('nav.settings'), icon: 'settings-outline', activeIcon: 'settings' },
     ];
-  }, [isAdmin]);
+    if (!isAdmin) return localizedBase;
+    return [
+      ...localizedBase,
+      { key: 'admin', label: t('nav.admin'), icon: 'shield-checkmark-outline', activeIcon: 'shield-checkmark' },
+    ];
+  }, [isAdmin, t]);
 
   useEffect(() => {
     if (tab === 'admin' && !isAdmin) setTab('home');
@@ -832,6 +859,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
+      <SettingsI18nSync settings={data?.settings} />
       <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
         <StatusBar style="dark" />
         <BottomSheet

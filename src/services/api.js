@@ -274,6 +274,7 @@ export const api = {
   adminListAppVersions: () => request(ENDPOINTS.ADMIN.APP_VERSION),
   adminFetchGithubReleases: () => request(ENDPOINTS.ADMIN.GITHUB_RELEASES),
   adminGetRevenue: () => request(ENDPOINTS.ADMIN.REVENUE),
+  adminGetUserDetail: (uid) => request(ENDPOINTS.ADMIN.USER_DETAIL(uid)),
   adminSendCouponOffer: (payload) =>
     request(ENDPOINTS.ADMIN.SEND_OFFER, {
       method: 'POST',
