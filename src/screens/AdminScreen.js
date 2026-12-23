@@ -211,55 +211,6 @@ export function AdminScreen({ theme, currentUid, settings }) {
     );
   }, []);
 
-  const handleSaveUserPlan = useCallback(async () => {
-    if (!planModalUser) return;
-    setSavingUserPlan(true);
-    try {
-      const days = Math.max(1, parseInt(planDraftDays, 10) || 30);
-      await api.adminSetUserSubscription(planModalUser.uid, {
-        planCode: planDraftCode,
-        status: planDraftStatus,
-        durationDays: planDraftCode === 'FREE' ? null : days,
-      });
-      setBanner({
-        type: 'ok',
-        text: `Updated ${planModalUser.email || planModalUser.uid} to ${planDraftCode} (${planDraftStatus}).`,
-      });
-      setPlanModalUser(null);
-      await loadOverview();
-    } catch (err) {
-      setBanner({ type: 'err', text: err?.message || 'Could not update subscription.' });
-    } finally {
-      setSavingUserPlan(false);
-    }
-  }, [planModalUser, planDraftCode, planDraftStatus, planDraftDays, loadOverview]);
-
-  const handleDeleteUser = useCallback(async (u) => {
-    try {
-      await api.adminDeleteUser(u.uid);
-      setBanner({ type: 'ok', text: `Deleted user ${u.email || u.uid} and all associated records.` });
-      await loadOverview();
-    } catch (err) {
-      setBanner({ type: 'err', text: err?.message || 'Could not delete user.' });
-    }
-  }, [loadOverview]);
-
-  const openUserDetail = useCallback(async (uid) => {
-    if (!uid) return;
-    setUserDetailOpen(true);
-    setUserDetailLoading(true);
-    setUserDetail(null);
-    setDetailShowAllOrders(false);
-    try {
-      const res = await api.adminGetUserDetail(uid);
-      setUserDetail(res.data || null);
-    } catch (err) {
-      setBanner({ type: 'err', text: err?.message || 'Could not load user details.' });
-      setUserDetailOpen(false);
-    } finally {
-      setUserDetailLoading(false);
-    }
-  }, []); // 'leads' | 'paid' | 'abandoned' | 'all'
   const [couponTarget, setCouponTarget] = useState(null);
   const [couponCode, setCouponCode] = useState('COMEBACK20');
   const [couponMsg, setCouponMsg] = useState('');
@@ -288,6 +239,59 @@ export function AdminScreen({ theme, currentUid, settings }) {
       setLoading(false);
     }
   }, [page]);
+
+  const handleSaveUserPlan = useCallback(async () => {
+    if (!planModalUser) return;
+    setSavingUserPlan(true);
+    setError('');
+    setActionMsg('');
+    try {
+      const days = Math.max(1, parseInt(planDraftDays, 10) || 30);
+      await api.adminSetUserSubscription(planModalUser.uid, {
+        planCode: planDraftCode,
+        status: planDraftStatus,
+        durationDays: planDraftCode === 'FREE' ? null : days,
+      });
+      setActionMsg(
+        `Updated ${planModalUser.email || planModalUser.uid} to ${planDraftCode} (${planDraftStatus}).`
+      );
+      setPlanModalUser(null);
+      await loadOverview(page);
+    } catch (err) {
+      setError(err?.message || 'Could not update subscription.');
+    } finally {
+      setSavingUserPlan(false);
+    }
+  }, [planModalUser, planDraftCode, planDraftStatus, planDraftDays, loadOverview, page]);
+
+  const handleDeleteUser = useCallback(async (u) => {
+    setError('');
+    setActionMsg('');
+    try {
+      await api.adminDeleteUser(u.uid);
+      setActionMsg(`Deleted user ${u.email || u.uid} and all associated records.`);
+      await loadOverview(page);
+    } catch (err) {
+      setError(err?.message || 'Could not delete user.');
+    }
+  }, [loadOverview, page]);
+
+  const openUserDetail = useCallback(async (uid) => {
+    if (!uid) return;
+    setUserDetailOpen(true);
+    setUserDetailLoading(true);
+    setUserDetail(null);
+    setDetailShowAllOrders(false);
+    try {
+      const res = await api.adminGetUserDetail(uid);
+      setUserDetail(res.data || null);
+    } catch (err) {
+      setError(err?.message || 'Could not load user details.');
+      setUserDetailOpen(false);
+    } finally {
+      setUserDetailLoading(false);
+    }
+  }, []); // 'leads' | 'paid' | 'abandoned' | 'all'
 
   useEffect(() => {
     loadOverview(page);
