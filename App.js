@@ -19,6 +19,7 @@ import { StatusBar } from 'expo-status-bar';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { ENV_CONFIG } from './src/config/env';
 import { APP_VERSION, api } from './src/services/api';
+import { logEvent, logScreen, setUser as setAnalyticsUser } from './src/services/analytics';
 import { isCompatibleAppUpdateUrl } from './src/services/appUpdater';
 import { auth, isFirebaseConfigured } from './src/services/firebase';
 import {
@@ -173,6 +174,19 @@ function FinleyAppRoot() {
   const theme = getTheme();
 
   const activeUser = user || sessionUser;
+
+  useEffect(() => {
+    logEvent('finley_app_opened', { platform: Platform.OS, app_version: APP_VERSION });
+  }, []);
+
+  useEffect(() => {
+    setAnalyticsUser(activeUser?.uid || null);
+  }, [activeUser?.uid]);
+
+  useEffect(() => {
+    const screenName = activeUser ? `tab_${tab}` : 'login';
+    logScreen(screenName, activeUser ? 'MainTab' : 'LoginScreen');
+  }, [tab, activeUser?.uid]);
 
   useEffect(() => {
     let active = true;
