@@ -284,7 +284,7 @@ export function AdminScreen({ theme, currentUid, settings }) {
     setDetailShowAllOrders(false);
     try {
       const res = await api.adminGetUserDetail(uid);
-      setUserDetail(res.data || null);
+      setUserDetail(res || null);
     } catch (err) {
       setError(err?.message || 'Could not load user details.');
       setUserDetailOpen(false);
