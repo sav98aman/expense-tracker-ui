@@ -2,7 +2,7 @@
   "expo": {
     "name": "Finley",
     "slug": "finley",
-    "version": "1.0.7",
+    "version": "1.0.8",
     "scheme": "finley",
     "orientation": "default",
     "icon": "./assets/icon.png",
@@ -14,21 +14,19 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "3",
+      "buildNumber": "4",
       "bundleIdentifier": "com.finley.expensetracker",
       "googleServicesFile": "./GoogleService-Info.plist"
     },
     "android": {
       "package": "com.finley.expensetracker",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 8,
+      "versionCode": 9,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0f172a"
       },
       "permissions": [
-        "android.permission.READ_SMS",
-        "android.permission.RECEIVE_SMS",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.REQUEST_INSTALL_PACKAGES"
       ]

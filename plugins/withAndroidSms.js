@@ -415,35 +415,28 @@ class FinleySmsPackage : ReactPackage {
 module.exports = function withAndroidSms(config) {
   config = withAndroidManifest(config, (cfg) => {
     const manifest = cfg.modResults.manifest;
+    manifest.$ = manifest.$ || {};
+    manifest.$['xmlns:tools'] = manifest.$['xmlns:tools'] || 'http://schemas.android.com/tools';
     manifest['uses-permission'] = manifest['uses-permission'] || [];
-    const needed = ['android.permission.READ_SMS', 'android.permission.RECEIVE_SMS'];
-    for (const perm of needed) {
-      const exists = manifest['uses-permission'].some((p) => p.$?.['android:name'] === perm);
-      if (!exists) {
-        manifest['uses-permission'].push({ $: { 'android:name': perm } });
-      }
+    // Explicitly strip SMS & overlay permissions so sideloaded APKs install cleanly without Play Protect blocks.
+    // Users can still 1-tap Share bank SMS text into Finley via ACTION_SEND.
+    const blocked = [
+      'android.permission.READ_SMS',
+      'android.permission.RECEIVE_SMS',
+      'android.permission.SYSTEM_ALERT_WINDOW',
+    ];
+    manifest['uses-permission'] = manifest['uses-permission'].filter(
+      (p) => !blocked.includes(p.$?.['android:name'])
+    );
+    for (const perm of blocked) {
+      manifest['uses-permission'].push({
+        $: { 'android:name': perm, 'tools:node': 'remove' },
+      });
     }
 
     const app = manifest.application?.[0];
-    if (app) {
-      app.receiver = app.receiver || [];
-      const hasSmsReceiver = app.receiver.some((r) => r.$?.['android:name'] === '.FinleySmsReceiver');
-      if (!hasSmsReceiver) {
-        app.receiver.push({
-          $: {
-            'android:name': '.FinleySmsReceiver',
-            'android:enabled': 'true',
-            'android:exported': 'true',
-            'android:permission': 'android.permission.BROADCAST_SMS',
-          },
-          'intent-filter': [
-            {
-              $: { 'android:priority': '999' },
-              action: [{ $: { 'android:name': 'android.provider.Telephony.SMS_RECEIVED' } }],
-            },
-          ],
-        });
-      }
+    if (app && Array.isArray(app.receiver)) {
+      app.receiver = app.receiver.filter((r) => r.$?.['android:name'] !== '.FinleySmsReceiver');
     }
     const mainActivity = app?.activity?.find((a) => a.$?.['android:name'] === '.MainActivity');
     if (mainActivity) {
